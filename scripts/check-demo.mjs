@@ -31,6 +31,7 @@ try {
   assert.deepEqual(end, { mode: "2d", armchair: false, failed: [] });
   assert.deepEqual(await app.problems(), []);
   console.log("The demo runs in the app: a house built in steps, 3D, a walk with a change during it, and an undo.");
+  console.log(`The window ${await app.evaluate("Boolean(navigator.mediaDevices?.getUserMedia)") ? "can" : "cannot"} ask for a microphone, and ${await app.evaluate("Boolean(document.createElement('canvas').getContext('webgl2'))") ? "has" : "has no"} WebGL.`);
 } catch (error) {
   console.error(await app.evaluate("JSON.stringify({ view: skyplandl.director.describe(), state: skyplandl.viewer.state(), lines: skyplandl.transcript.lines.slice(-6), deeds: skyplandl.deeds.slice(-6), problems: window.problems }, null, 1)").catch(String));
   throw error;
