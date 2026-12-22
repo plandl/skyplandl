@@ -62,7 +62,11 @@ function list(items: readonly string[]): string {
  */
 export function describeChanges(changes: readonly PlanChange[], before: Json, after: Json, plan: ResolvedPlan | undefined, planBefore?: ResolvedPlan): string[] {
   const told: string[] = [];
-  const objects = changes.map((change) => ({ ...change, keys: pointerKeys(change.pointer) }));
+  const objects = changes.map((change) => ({ ...change, keys: pointerKeys(change.pointer) })).flatMap((one) => {
+    // A new house is told by its rooms, not as one thing.
+    const house = one.change === "added" && one.keys.length === 1 && one.keys[0]!.startsWith("plan:") ? find(after, one.keys) as Json : {};
+    return [one, ...Object.keys(house).filter((key) => isObject(house[key])).map((key) => ({ ...one, keys: [...one.keys, key], fields: undefined }))];
+  });
   const newHouse = objects.some(({ change, keys }) => change === "added" && keys.at(-1)!.startsWith("plan:"));
   for (const { change, keys, fields } of objects) {
     const key = keys.at(-1)!;

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { changesOf } from "@plandl/core";
 import { CORE_EXAMPLE } from "@plandl/core/spec";
+import { describeChanges } from "../src/engine/describe.ts";
 import { centreOf, houses, moveLine, moveTo, placedIn } from "../src/engine/hand.ts";
 import type { House } from "../src/engine/hand.ts";
 import { moveLand, moveOutdoor, outdoors, middleOf } from "../src/engine/hand-plot.ts";
@@ -188,4 +190,12 @@ test("a plan without a plot is moved in the same way", () => {
   assert.ok(placedIn(one, store.json).length > 5);
   const move = moveLine(one, store.json, { kind: "line", axis: "x", index: 0 }, -500)!;
   assert.deepEqual(move.shift, { x: 500, y: 0 });
+});
+
+test("the first room is told, and the land's own path and building are not", () => {
+  const store = new PlanStore();
+  store.begin();
+  const before = store.json;
+  store.apply({ "plan:House": { grid: { lines_x: [5000], lines_y: [4000] }, "room:Living": { type: "living", x: [0, 1], y: [0, 1] } } });
+  assert.deepEqual(describeChanges(changesOf(before, store.json), before, store.json, store.plan), ["added living room, 4.9 by 3.9 metres"]);
 });
