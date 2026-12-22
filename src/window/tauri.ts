@@ -23,17 +23,23 @@ export interface WindowApi extends Omit<SkyApi, "onMenu"> {
 
 const { demo = false, demoSpeed = 1, platform = "darwin" } = window.skyStart ?? {};
 const HEARD = "microphone-allowed";
+const FORBIDDEN = {
+  darwin: "SkyPlanDL may not use the microphone. Allow it in System Settings, Privacy & Security, Microphone.",
+  win32: "SkyPlanDL may not use the microphone. Allow it in Windows' Settings, Privacy & security, Microphone, and there also for desktop apps."
+}[platform] ?? "The microphone cannot be used here. You can type instead.";
 
 const modelListeners = new Set<(id: number, event: ModelEvent) => void>();
 const liveListeners = new Set<(event: LiveEvent) => void>();
 let current: Channel<unknown> | undefined;
 
-/** The first time, macOS asks about the microphone. That comes before the connection, which costs from its start. */
+/** The first time, the system asks about the microphone. That comes before the connection, which costs from its start. */
 async function askForMicrophone(): Promise<void> {
+  // WebKitGTK, which shows the window on Linux, may be built without it.
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("The app cannot hear on this system yet. You can type instead.");
   if (localStorage.getItem(HEARD)) return;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((error: unknown) => {
     const none = error instanceof DOMException && error.name === "NotFoundError";
-    throw new Error(none ? "No microphone was found." : "SkyPlanDL may not use the microphone. Allow it in System Settings, Privacy & Security, Microphone.");
+    throw new Error(none ? "No microphone was found." : FORBIDDEN);
   });
   for (const track of stream.getTracks()) track.stop();
   localStorage.setItem(HEARD, "yes");

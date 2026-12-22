@@ -13,11 +13,39 @@ Talk, and a floor plan is built as you speak. SkyPlanDL is a desktop app: you de
 - **Interrupt it.** The app listens while it speaks and stops when you do. Esc stops whatever it is doing.
 - **Your files.** Plans are open [PlanDL](https://plandl.org) files (`.plandl.json`), opened and saved wherever you like.
 
-It is an early version, for macOS on Apple silicon. Windows comes later.
+It is an early version. It was made and tried on macOS; on Windows and Linux it is built and its demo is run by CI, and nobody has talked to it there yet.
 
-## Run it
+## Install
 
-There is no download yet: build it from source with [Node.js](https://nodejs.org) 22.18 or newer and [Rust](https://rustup.rs) 1.94 or newer, on macOS 14.5 or newer.
+One line builds the newest version from source and installs it. It takes a few minutes.
+
+**macOS** 14.5 or newer, in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/plandl/skyplandl/main/install.sh | bash
+```
+
+**Linux**, in a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/plandl/skyplandl/main/install.sh | bash
+```
+
+**Windows** 10 or 11, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/plandl/skyplandl/main/install.ps1 | iex
+```
+
+The same line again brings the app up to date. You can read the scripts first: [install.sh](install.sh), [install.ps1](install.ps1).
+
+- **What it needs.** A C compiler and, on Linux, WebKitGTK: `xcode-select --install` on a Mac, Microsoft's C++ build tools on Windows, a few packages on Linux. If something is missing, it stops and gives you the command that installs it.
+- **What it fetches.** Node.js and Rust, if yours are missing or too old, from nodejs.org and rust-lang.org into a temporary folder that it deletes at the end. It never asks for an administrator's password.
+- **Where the app goes.** `/Applications` on a Mac, the Start menu on Windows (`%LOCALAPPDATA%\Programs\SkyPlanDL`), `~/.local/bin/skyplandl` and your applications on Linux. To remove it, delete it there.
+
+## From a checkout
+
+With [Node.js](https://nodejs.org) 22.18 or newer, [Rust](https://rustup.rs) 1.94 or newer and [what Tauri needs](https://tauri.app/start/prerequisites/):
 
 ```sh
 git clone https://github.com/plandl/skyplandl
@@ -25,8 +53,10 @@ cd skyplandl
 npm install
 npm run demo      # the demo: no key, no microphone, no network
 npm start         # the app
-npm run package   # an app to double-click, in src-tauri/target/release/bundle/macos/
+npm run package   # on a Mac: an app to double-click, in src-tauri/target/release/bundle/macos/
 ```
+
+## Talk to it
 
 To talk, you need an [OpenRouter](https://openrouter.ai) API key. The app asks for it the first time you press the microphone. Give the key a spending limit on openrouter.ai, and keep at least $1 of credit: OpenRouter holds $0.50 while a voice session is open.
 
@@ -56,7 +86,7 @@ Everything goes to [OpenRouter](https://openrouter.ai/privacy), which passes it 
 
 Muted, no sound is sent. After two and a half minutes of silence, or 45 seconds muted, the voice disconnects by itself.
 
-Your key is kept in the macOS Keychain. It is never written to a file or a log, and the window that shows the plan cannot read it. The plan stays on your computer unless you save it elsewhere yourself.
+Your key is kept in the macOS Keychain, in the Credential Manager on Windows, or in the system's keyring on Linux. It is never written to a file or a log, and the window that shows the plan cannot read it. The plan stays on your computer unless you save it elsewhere yourself.
 
 ## What it costs
 
