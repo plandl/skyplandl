@@ -3,6 +3,9 @@
 
 import { changesOf, formatPlan, mergePatch, resolveSource } from "@plandl/core";
 import type { Diagnostic, PlanChange, ResolvedPlan } from "@plandl/core";
+import { reconcile } from "./hand.ts";
+import type { HandEdit, Move } from "./hand.ts";
+import { broughtBack, built, EMPTY_PLOT, withoutLostPaths, wrap } from "./house.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -16,6 +19,8 @@ export interface PatchResult {
   leftOut: string[];
   /** Warnings the plan has now and did not have before. */
   newWarnings: Diagnostic[];
+  /** What the patch would have moved and the person had moved by hand meanwhile, by JSON Pointer: it stayed there. */
+  kept: string[];
 }
 
 interface Version {
@@ -26,6 +31,8 @@ interface Version {
 
 interface HistoryEntry {
   label: string;
+  /** Which step it belongs to: a move by hand in the middle of one divides it into two entries. */
+  step: number;
   before: Version | undefined;
 }
 
@@ -96,7 +103,10 @@ export class PlanStore {
   private now: Version | undefined;
   private past: HistoryEntry[] = [];
   private future: HistoryEntry[] = [];
-  private step: { label: string; recorded: boolean } | undefined;
+  private step: { label: string; id: number; recorded: boolean } | undefined;
+  private steps = 0;
+  /** What was moved by hand since the model last read the plan. */
+  private byHand: HandEdit[] = [];
   /** The last step changed the plan, and nothing was undone since: it can be gone on with. */
   private goesOn = false;
   private savedText = "";
@@ -137,8 +147,42 @@ export class PlanStore {
       together with the step before, if that changed anything; says whether it is. */
   beginStep(label: string, goOn = false): boolean {
     const recorded = goOn && this.goesOn;
-    this.step = { label, recorded };
+    const id = recorded ? this.past.at(-1)!.step : ++this.steps;
+    this.step = { label, id, recorded };
     return recorded;
+  }
+
+  /** The step being done, or the last one. */
+  get stepId(): number {
+    return this.step?.id ?? this.steps;
+  }
+
+  /** How many steps back a step's changes are, the last first; none when it changed nothing or was undone. */
+  back(step: number): number[] {
+    return this.past.flatMap((entry, index) => (entry.step === step ? [this.past.length - index] : [])).reverse();
+  }
+
+  /** The model is given the plan as it is now: what it writes from here on is meant for this one. */
+  seen(): void {
+    this.byHand = [];
+  }
+
+  /** Whether things were moved by hand since the model last read the plan. */
+  get movedByHand(): boolean {
+    return this.byHand.length > 0;
+  }
+
+  /** Carries out a move by hand, as a step of its own, also while the model is in the middle of one. Gives its id. */
+  move({ text, json, plan, edits }: Move, label: string): number {
+    const { step } = this;
+    const id = ++this.steps;
+    this.step = { label, id, recorded: false };
+    this.byHand.push(...edits);
+    this.replace({ text, json, plan });
+    // What the model goes on to change is undone apart from what it changed before.
+    this.step = step && { ...step, recorded: false };
+    this.goesOn = false;
+    return id;
   }
 
   endStep(): void {
@@ -146,28 +190,28 @@ export class PlanStore {
     this.step = undefined;
   }
 
-  /** A patch may leave out the "plan:<name>" around it when the file has one plan. */
-  private wrapped(patch: Json): Json {
-    const keys = Object.keys(patch);
-    if (keys.length === 0 || keys.some((key) => /^(version$|plan:|plot:)/.test(key))) return patch;
-    const plans = Object.keys(this.json).filter((key) => /^(plan|plot):/.test(key));
-    return plans.length === 1 ? { [plans[0]!]: patch } : patch;
-  }
-
   apply(input: Json): PatchResult {
-    let patch = this.wrapped(input);
+    const { patch: mine, kept } = reconcile(wrap(input, this.json), this.byHand, this.json);
+    let patch = mine;
     const errors: string[] = [];
     const leftOut: string[] = [];
     for (let round = 0; round <= LEAVE_OUT_ROUNDS; round += 1) {
-      const merged = mergePatch(this.json, patch);
-      const text = formatPlan(merged);
-      const found = read(text);
+      let merged = built(mergePatch(this.json, patch) as Json);
+      let text = formatPlan(merged);
+      let found = read(text);
+      for (const mend of [broughtBack, withoutLostPaths]) {
+        const mended = found.errors.length > 0 ? mend(merged, found.plan) : undefined;
+        if (!mended) continue;
+        merged = mended;
+        text = formatPlan(merged);
+        found = read(text);
+      }
       if (found.errors.length === 0) {
         const changes = changesOf(this.json, merged);
         const had = new Set(this.plan?.diagnostics.map(diagnosticLine));
         const newWarnings = found.plan.diagnostics.filter((one) => one.severity === "warning" && !had.has(diagnosticLine(one)));
         if (changes.length > 0) this.replace({ text, json: found.json, plan: found.plan });
-        return { ok: true, changes, errors, leftOut, newWarnings };
+        return { ok: true, changes, errors, leftOut, newWarnings, kept };
       }
       const paths = found.errors.map((error) => removable(patch, error.location?.pointer));
       errors.push(...found.errors.map(diagnosticLine).filter((line) => !errors.includes(line)));
@@ -178,13 +222,13 @@ export class PlanStore {
       }
       if (!writes(patch)) break;
     }
-    return { ok: false, changes: [], errors, leftOut: [], newWarnings: [] };
+    return { ok: false, changes: [], errors, leftOut: [], newWarnings: [], kept };
   }
 
   private replace(next: Version | undefined): void {
     const before = this.now;
     if (!this.step?.recorded) {
-      this.past.push({ label: this.step?.label ?? "", before });
+      this.past.push({ label: this.step?.label ?? "", step: this.step?.id ?? ++this.steps, before });
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
       if (this.step) this.step.recorded = true;
     }
@@ -207,11 +251,12 @@ export class PlanStore {
     for (let count = 0; count < steps; count += 1) {
       const entry = from.pop();
       if (!entry) break;
-      to.push({ label: entry.label, before: this.now });
+      to.push({ ...entry, before: this.now });
       this.now = entry.before;
       labels.push(entry.label);
     }
     this.goesOn = false;
+    this.byHand = [];
     if (this.step) this.step.recorded = false;
     if (labels.length > 0) this.changed();
     return labels;
@@ -231,10 +276,18 @@ export class PlanStore {
     return { ok: true };
   }
 
-  /** A new, empty plan. */
+  /** Nothing at all, not even land. */
   clear(): void {
     this.start(undefined);
     this.savedText = "";
+  }
+
+  /** A new plan: the empty plot, which is not worth saving until something is done with it. */
+  begin(): void {
+    const text = formatPlan(EMPTY_PLOT);
+    const { json, plan } = read(text);
+    this.start({ text, json, plan });
+    this.savedText = text;
   }
 
   private start(version: Version | undefined): void {
@@ -242,6 +295,7 @@ export class PlanStore {
     this.past = [];
     this.future = [];
     this.goesOn = false;
+    this.byHand = [];
     if (this.step) this.step.recorded = false;
     this.changed();
   }

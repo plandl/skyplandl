@@ -22,7 +22,7 @@ export interface Turn {
   voice: string;
 }
 
-const change = (plan: Json): Call => ["change_plan", { patch: { "plan:Home": plan } }];
+const change = (plan: Json): Call => ["change_plan", { patch: { "plan:House": plan } }];
 
 export const DEMO: Turn[] = [
   {

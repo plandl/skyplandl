@@ -24,7 +24,15 @@
     "test": "node --test \"test/*.test.ts\"",
     "package": "npm run build && node scripts/package.mjs",
     "check:app": "node scripts/check-app.mjs",
-    "check:voice": "node scripts/check-voice.mjs"
+    "check:voice": "node scripts/check-voice.mjs",
+    "build:window": "node scripts/build-window.mjs",
+    "rust": "tauri build --bundles app",
+    "rust:dev": "tauri dev",
+    "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "build:drive": "npm run build:window && cargo build --features drive,tauri/custom-protocol --manifest-path src-tauri/Cargo.toml",
+    "check:rust": "node scripts/check-rust.mjs",
+    "check:rust-hand": "node scripts/check-rust-hand.mjs",
+    "check:rust-voice": "node scripts/check-rust-voice.mjs"
   },
   "dependencies": {
     "@napi-rs/keyring": "^2.1.3"
@@ -35,6 +43,8 @@
     "@plandl/core": "^0.11.1",
     "@plandl/svg": "^0.11.1",
     "@plandl/viewer": "^0.11.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",

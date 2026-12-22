@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { resolveSource } from "@plandl/core";
 import { Builder } from "../src/engine/builder.ts";
 import type { StepReport } from "../src/engine/builder.ts";
+import { roomsOf } from "../src/engine/house.ts";
 import { PlanStore } from "../src/engine/plan.ts";
 import { Transcript } from "../src/engine/transcript.ts";
 import { DEMO } from "../src/demo/script.ts";
@@ -34,13 +35,15 @@ test("the demo builds a house while the words come, repairs one change, and ever
     if (speaking) whileSpeaking += 1;
     if (!store.text) return;
     assert.deepEqual(resolveSource(store.text).plan.diagnostics.filter(({ severity }) => severity === "error"), []);
-    shown.push({ rooms: store.plan!.rooms.map(({ name }) => name), turn });
+    shown.push({ rooms: roomsOf(store.plan).map(({ name }) => name), turn });
   });
+  store.begin();
+  shown.length = 0;
   await play(DEMO, { transcript, model, settled: () => { speaking = false; return builder.settled; }, now: clock, onTurn: (_, index) => { turn = index; speaking = true; } }, new AbortController().signal, 20);
 
   assert.deepEqual(shown[0], { rooms: ["Living"], turn: 0 });
   assert.ok(whileSpeaking >= 3, `the plan grew ${whileSpeaking} times while words were coming`);
-  assert.deepEqual(store.plan!.rooms.map(({ name }) => name).sort(), ["Bathroom", "Bedroom", "Hall", "Kitchen", "Living"]);
+  assert.deepEqual(roomsOf(store.plan).map(({ name }) => name).sort(), ["Bathroom", "Bedroom", "Hall", "Kitchen", "Living"]);
   assert.deepEqual(views, ["3d", "walk living room", "walk kitchen", "plan"]);
   assert.ok(model.requests.some(({ messages }) => messages.at(-1)!.role === "tool"), "the checker sent a change back");
   assert.deepEqual(reports.flatMap(({ failed }) => failed), []);

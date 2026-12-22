@@ -3,6 +3,7 @@
 import type { ResolvedPlan } from "@plandl/core";
 import type { PlanViewState } from "@plandl/viewer";
 import { spoken } from "./describe.ts";
+import { housesOf } from "./house.ts";
 import { Places } from "./places.ts";
 import type { Spot } from "./places.ts";
 
@@ -93,10 +94,10 @@ export class Director {
     this.viewer.setSource(source);
     if (!at) return;
     const places = this.find()!;
-    const room = old && places.rooms.find((one) => one.name === old.name);
+    const room = old && places.same(old);
     const wanted = { ...at };
     if (old && room) {
-      wanted.storey = places.storeyIndex(room.storey);
+      wanted.storey = places.storeyOf(room);
       wanted.x += room.bounds.minX - old.bounds.minX;
       wanted.y += room.bounds.minY - old.bounds.minY;
       // Past the wall of a room made smaller: back inside it.
@@ -136,7 +137,7 @@ export class Director {
       return { ok: true, said: "stopped the walk here", done };
     }
     if (!places) return { ok: false, said: "there is no plan yet to show", done };
-    const storey = command.storey && this.plan?.storeys?.find((one) => normalName(one.name) === normalName(command.storey!))?.name;
+    const storey = command.storey && housesOf(this.plan!).flatMap(({ plan }) => plan.storeys ?? []).find((one) => normalName(one.name) === normalName(command.storey!))?.name;
     if (command.view === "plan" || command.view === "3d" || command.view === "outside") {
       this.stop();
       const state: Partial<PlanViewState> = command.view === "plan" ? { mode: "2d" } : { mode: "3d", look: command.view === "3d" ? "top" : "outside" };

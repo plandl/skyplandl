@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-stage="home">
+  <head>
+    <meta charset="utf-8" />
+    <title>SkyPlanDL</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="bar" data-tauri-drag-region>
+      <button id="fold" class="icon" aria-label="Hide the conversation" title="Hide the conversation (⌘\)"><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="3" /><path d="M8 3.5v13" /></svg></button>
+      <button id="new" class="icon" aria-label="New plan" title="New plan (⌘N)"><svg viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11" /></svg></button>
+      <h1 id="name" data-tauri-drag-region></h1>
+      <span id="cost" class="cost" title="What this conversation has cost: the voice by the minute, the plan's changes by the request"></span>
+      <span class="group">
+        <button id="undo" class="icon" aria-label="Undo the last step" title="Undo (⌘Z)"><svg viewBox="0 0 20 20"><path d="M7 4 3.5 7.5 7 11M4 7.5h7.5a4.25 4.25 0 0 1 0 8.5H8" /></svg></button>
+        <button id="redo" class="icon" aria-label="Do it again" title="Redo (⇧⌘Z)"><svg viewBox="0 0 20 20"><path d="M13 4l3.5 3.5L13 11M16 7.5H8.5a4.25 4.25 0 0 0 0 8.5H12" /></svg></button>
+      </span>
+      <button id="open" class="quiet">Open</button>
+      <button id="save" class="quiet strong">Save</button>
+    </header>
+
+    <main>
+      <section class="talk" aria-label="The conversation">
+        <div class="hello">
+          <h2>What would you like to live in?</h2>
+          <p>This is your land. Drag its fences to its size, or say how big it is, and go on talking: the house is drawn as you speak.</p>
+        </div>
+        <ol id="lines" aria-live="polite"></ol>
+        <div class="composer" id="composer">
+          <form id="type">
+            <textarea id="text" rows="1" placeholder="Describe a room, or a change" aria-label="Type what to draw or change"></textarea>
+          </form>
+          <div class="controls">
+            <button id="mic" class="mic" aria-describedby="status">
+              <svg viewBox="0 0 20 20"><rect x="7.25" y="2.5" width="5.5" height="9.5" rx="2.75" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /><path class="slash" d="M3.5 3.5l13 13" /></svg>
+              <span id="mic-word">Talk</span>
+            </button>
+            <canvas id="wave" class="wave" aria-hidden="true"></canvas>
+            <span id="status" class="status" role="status"></span>
+            <button id="stop" class="icon" aria-label="Stop what is being done" title="Stop (Esc)"><svg viewBox="0 0 20 20"><rect class="full" x="5.5" y="5.5" width="9" height="9" rx="2" /></svg></button>
+            <button id="send" class="send" aria-label="Send" title="Send (Return)"><svg viewBox="0 0 20 20"><path d="M10 15.5v-11M5.25 9 10 4.25 14.75 9" /></svg></button>
+          </div>
+        </div>
+        <div class="starts">
+          <ul id="ideas" class="ideas" aria-label="Things to say"></ul>
+          <div id="recent" class="recent" hidden>
+            <h3>Recent plans</h3>
+            <ul id="plans"></ul>
+          </div>
+        </div>
+      </section>
+      <section class="stage" aria-label="The plan"><div id="plan"></div></section>
+    </main>
+
+    <dialog id="key">
+      <form method="dialog">
+        <h2>Connect OpenRouter</h2>
+        <p>SkyPlanDL listens and draws through your own OpenRouter account. Steady talking costs about $5 an hour, and a voice session needs about $1 of balance. Give the key a spending limit on openrouter.ai.</p>
+        <label for="key-text">API key</label>
+        <input id="key-text" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…" />
+        <p id="key-problem" class="problem" role="alert"></p>
+        <p class="small">The key stays in the <span id="keeper">macOS Keychain</span> and is sent only to openrouter.ai. While you talk, your voice goes to Meta, and the words and the plan to OpenAI, by way of OpenRouter.</p>
+        <div class="dialog-actions">
+          <button id="key-forget" type="button" class="quiet danger">Remove the key</button>
+          <span class="spread"></span>
+          <button id="key-cancel" type="button" class="quiet">Cancel</button>
+          <button id="key-save" type="submit" class="primary">Connect</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="lose">
+      <form method="dialog">
+        <h2>Discard your changes?</h2>
+        <p>This plan has changes that are not saved. They will be lost.</p>
+        <div class="dialog-actions">
+          <span class="spread"></span>
+          <button value="keep" class="quiet">Keep the plan</button>
+          <button value="lose" class="primary">Discard</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

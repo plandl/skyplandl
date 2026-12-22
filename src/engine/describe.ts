@@ -1,6 +1,7 @@
 // What a change did, in a few plain words: for the voice, which reports it, and for the list of what was done.
 
 import type { PlanChange, ResolvedPlan } from "@plandl/core";
+import { roomsOf } from "./house.ts";
 import { isObject, pointerKeys } from "./plan.ts";
 import type { Json } from "./plan.ts";
 
@@ -18,7 +19,7 @@ function find(json: Json, keys: readonly string[]): unknown {
   return at;
 }
 
-function named(json: Json, keys: readonly string[]): string {
+export function named(json: Json, keys: readonly string[]): string {
   const key = keys.at(-1)!;
   const object = find(json, keys);
   const [kind, name] = key.split(/:(.*)/s) as [string, string | undefined];
@@ -34,13 +35,18 @@ function named(json: Json, keys: readonly string[]): string {
   return kind.replaceAll("_", " ").replace(/^tv/, "TV");
 }
 
+/** " in kitchen" for something in a room; "" for what is not. */
+export function roomName(json: Json, keys: readonly string[]): string {
+  return SPACE.test(keys.at(-2) ?? "") ? ` in the ${named(json, keys.slice(0, -1))}` : "";
+}
+
 function metres(length: number): string {
   return String(Math.round(length / 100) / 10);
 }
 
 /** "3.9 by 2.9 metres" for a room of the plan. */
 export function sizeOf(plan: ResolvedPlan | undefined, name: string): string | undefined {
-  const room = plan?.rooms.find((one) => one.name === name);
+  const room = roomsOf(plan).find((one) => one.name === name);
   if (!room?.innerDimensions) return undefined;
   const [width, depth] = room.innerDimensions;
   return `${metres(width)} by ${metres(depth)} metres`;
@@ -57,8 +63,11 @@ function list(items: readonly string[]): string {
 export function describeChanges(changes: readonly PlanChange[], before: Json, after: Json, plan: ResolvedPlan | undefined, planBefore?: ResolvedPlan): string[] {
   const told: string[] = [];
   const objects = changes.map((change) => ({ ...change, keys: pointerKeys(change.pointer) }));
+  const newHouse = objects.some(({ change, keys }) => change === "added" && keys.at(-1)!.startsWith("plan:"));
   for (const { change, keys, fields } of objects) {
     const key = keys.at(-1)!;
+    // The app puts a new house on the land by itself.
+    if (newHouse && /^(building|path):/.test(key)) continue;
     if (/^(grid|gridline|default|plan|plot|version|storey)(:|$)/.test(key)) {
       if (key.startsWith("storey:")) told.push(`${change} ${spoken(key.slice("storey:".length))} storey`);
       continue;
@@ -77,12 +86,12 @@ export function describeChanges(changes: readonly PlanChange[], before: Json, af
     // Told with its room, when the room is new too.
     if (change === "added" && objects.some((other) => other.change === "added" && other.keys.join("/") === keys.slice(0, -1).join("/"))) continue;
     const where = SPACE.exec(parent) ? ` in ${named(source, keys.slice(0, -1))}` : "";
-    const moved = change === "changed" && fields?.some((field) => field === "wall" || field === "offset") ? "moved" : change;
+    const moved = change === "changed" && fields?.some((field) => ["wall", "offset", "padding", "side", "at"].includes(field)) ? "moved" : change;
     told.push(`${moved} ${named(source, keys)}${where}`);
   }
   // A line of the grid that moved: the rooms it made larger or smaller.
-  for (const room of plan?.rooms ?? []) {
-    const was = planBefore?.rooms.find((one) => one.name === room.name);
+  for (const room of roomsOf(plan)) {
+    const was = roomsOf(planBefore).find((one) => one.name === room.name);
     if (!was || Math.abs(was.area - room.area) < 1e4) continue;
     told.push(`${spoken(room.name)} is ${room.area > was.area ? "larger" : "smaller"}, now ${sizeOf(plan, room.name) ?? `${Math.round(room.area / 1e6)} square metres`}`);
   }
@@ -92,7 +101,7 @@ export function describeChanges(changes: readonly PlanChange[], before: Json, af
 /** The rooms and their sizes, one line each, as the model reads them. */
 export function roomLines(plan: ResolvedPlan | undefined): string {
   if (!plan) return "(no rooms yet)";
-  return plan.rooms
+  return roomsOf(plan)
     .map((room) => `${room.name}${room.storey ? ` [${room.storey}]` : ""}: ${room.innerDimensions ? `${room.innerDimensions.join("x")}mm inside` : "not a rectangle"}, ${(room.area / 1e6).toFixed(1)}m2`)
     .join("\n");
 }

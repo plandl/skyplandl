@@ -35,6 +35,22 @@ Let the voice finish, or pause a moment after it stops: words said over it can l
 
 You can also type instead of talking, in the box beside the microphone.
 
+## The Rust version
+
+This branch also holds a second build of the app, in Rust with [Tauri](https://tauri.app). It has the same engine and the same voice, a new window, and one more thing: you can move what is on the plan yourself while you talk.
+
+```sh
+npm run rust        # the app, in src-tauri/target/release/bundle/macos/
+npm run rust:dev    # the app, started from here
+```
+
+It needs [Rust](https://rustup.rs) 1.94 or newer beside Node.js, and macOS 14.5 or newer.
+
+- **It starts from the land.** A new plan is an empty plot. Drag its fences and corners to its size, or say how big it is; the house is built on it as you talk.
+- **Drag what is there:** walls by their grid lines, doors, windows, furniture, the gate, trees and other garden things, and the house by the handle at its corner. Paths find their own way from the gate to the door, so they follow. Dragging is for the 2D plan, and adds nothing new: for that, say it.
+- **Together with the AI.** You can drag while it is changing the plan, and both changes are kept. Where the two disagree, what you put by hand stays, and the AI is told. Every drag is one step to undo.
+- **Point and say.** Click a thing, then "make this wider".
+
 ## What is sent, and where
 
 Everything goes to [OpenRouter](https://openrouter.ai/privacy), which passes it to the provider of the model, and nowhere else. SkyPlanDL has no server, no account and no analytics.
@@ -82,6 +98,7 @@ Short orders such as "undo" and "show me in 3D" are carried out at once, without
 | `src/main` | Electron's main process: the key, the network, files |
 | `src/voice` | The microphone, playing the voice, the session |
 | `src/renderer` | The window |
+| `src-tauri`, `src/window` | The Rust version: its process in Rust, and its window |
 | `src/demo` | The scripted conversation, and a model that answers from it |
 
 The language, the checker, the drawing and the 3D view are PlanDL's: `@plandl/core`, `@plandl/svg`, `@plandl/3d` and `@plandl/viewer`.
@@ -94,6 +111,12 @@ npm test             # the engine and the protocols, with simulated models
 npm run build        # then:
 npm run check:app    # the demo in the real window
 npm run check:voice  # recorded speech through the microphone's way to a stand-in for OpenRouter (macOS)
+
+npm run rust:test        # the Rust version's process
+npm run build:drive      # the Rust version, made to be driven by the checks; then:
+npm run check:rust       # the demo in its window
+npm run check:rust-hand  # moving things by hand, also while the plan is being changed
+npm run check:rust-voice # recorded speech, as above
 ```
 
 None of these needs a key or costs anything. [docs/release.md](docs/release.md) says what a downloadable build and Windows need.
