@@ -21,6 +21,8 @@ export async function launch(flags = [], { app = undefined } = {}) {
   const port = await freePort();
   const data = mkdtempSync(join(tmpdir(), "skyplandl-"));
   const child = spawn(app ?? electron, [...(app ? [] : ["."]), `--remote-debugging-port=${port}`, `--user-data-dir=${data}`, ...flags], { stdio: ["ignore", "pipe", "pipe"] });
+  // A script that fails must not leave the app open, listening and costing.
+  process.once("exit", () => child.kill());
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (piece) => { output += piece; });
 

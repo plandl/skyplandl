@@ -38,6 +38,8 @@ export interface BuilderHost {
   onReport(report: StepReport): void;
   onCost(dollars: number, tokens: { input: number; cached: number; output: number }): void;
   onError(message: string): void;
+  /** Each of the model's calls and what came of it, to look into what it does. */
+  onCall?(call: ToolCall, result: string): void;
 }
 
 export type BuilderState = "idle" | "building";
@@ -72,7 +74,7 @@ export class Builder {
   /** When the voice last asked for a request to be done; -Infinity once it has been. */
   private askedAt = -Infinity;
   private running: AbortController | undefined;
-  private readonly recent: string[] = [];
+  private readonly recent: { text: string; changed: boolean }[] = [];
 
   constructor(store: PlanStore, transcript: Transcript, model: ModelClient, host: BuilderHost, options: BuilderOptions = {}) {
     this.store = store;
@@ -143,7 +145,10 @@ export class Builder {
     }
     this.store.endStep();
     if (!report.quick) report.done.unshift(...describeChanges(changesOf(before, this.store.json), before, this.store.json, this.store.plan, planBefore));
-    this.remember(report, controller.signal.aborted);
+    // Undone steps are no steps any more: the numbers begin again.
+    const undone = report.done.some((one) => /^(undid|redid|did it again)/.test(one));
+    if (undone) for (const one of this.recent) one.changed = false;
+    this.remember(report, controller.signal.aborted, !undone && this.store.json !== before);
     this.running = undefined;
     // The words that came meanwhile first: the voice reports when all is done.
     this.schedule();
@@ -151,10 +156,16 @@ export class Builder {
     this.host.onState("idle");
   }
 
-  private remember({ heard, done, failed }: StepReport, stopped: boolean): void {
+  private remember({ heard, done, failed }: StepReport, stopped: boolean, changed: boolean): void {
     const what = [...done, ...failed.map((one) => `could not: ${one}`), ...(stopped ? ["stopped by the person"] : [])];
-    this.recent.push(`"${heard}" -> ${what.join("; ") || "nothing"}`);
+    this.recent.push({ text: `"${heard}" -> ${what.join("; ") || "nothing"}`, changed });
     if (this.recent.length > REMEMBERED) this.recent.shift();
+  }
+
+  /** What was done lately, with how many steps back each change is. */
+  private steps(): string {
+    let back = this.recent.filter(({ changed }) => changed).length;
+    return this.recent.map(({ text, changed }) => (changed ? `- [step ${back--}] ${text}` : `- ${text}`)).join("\n");
   }
 
   private quick(words: string, report: StepReport): boolean {
@@ -183,7 +194,7 @@ export class Builder {
       `ROOMS\n${roomLines(plan)}`,
       warnings.length > 0 ? `CHECKER'S WARNINGS (a plan still being described has some)\n${warnings.slice(0, NOTES).map((one) => `- ${diagnosticLine(one)}`).join("\n")}` : "",
       `ON SCREEN: ${this.host.view()}`,
-      this.recent.length > 0 ? `DONE RECENTLY (what was said -> what was done)\n${this.recent.map((line) => `- ${line}`).join("\n")}` : "",
+      this.recent.length > 0 ? `DONE RECENTLY (what was said -> what was done; each that changed the plan is a step for undo, the last is 1)\n${this.steps()}` : "",
       `CONVERSATION SO FAR\n${this.transcript.recent()}`,
       `NEW WORDS\n"${words}"`
     ].filter(Boolean).join("\n\n");
@@ -206,6 +217,7 @@ export class Builder {
           calls.push(event.call);
           // In order, each after the one before.
           const outcome = last.then(() => (signal.aborted ? { text: "Not done: the person stopped it.", again: false } : this.carryOut(event.call, report, failed, mended)));
+          void outcome.then(({ text }) => this.host.onCall?.(event.call, text));
           last = outcome;
           outcomes.push(outcome);
         }

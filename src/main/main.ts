@@ -12,7 +12,7 @@ import { openPlan, readPlan, savePlan } from "./files.ts";
 import { forgetKey, storeKey } from "./keychain.ts";
 import { connectVoice, LiveSession } from "./live.ts";
 import { setMenu } from "./menu.ts";
-import { currentKey, SERVER } from "./server.ts";
+import { currentKey, EFFORT, SERVER } from "./server.ts";
 
 const SCHEME = "skyplandl";
 const HOME = `${SCHEME}://app/index.html`;
@@ -144,7 +144,7 @@ function listen(): void {
     const controller = new AbortController();
     asks.set(id, controller);
     try {
-      await askModel({ messages: request.messages, tools: request.tools }, (event) => send("model:event", id, event), { key, session: conversation, signal: controller.signal, server: SERVER });
+      await askModel({ messages: request.messages, tools: request.tools }, (event) => send("model:event", id, event), { key, session: conversation, signal: controller.signal, server: SERVER, effort: EFFORT });
     } finally {
       asks.delete(id);
     }

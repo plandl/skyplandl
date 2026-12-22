@@ -38,7 +38,7 @@ test("a call is told as soon as the next one begins, however the stream is cut",
 });
 
 test("a refused request says what to do, and never repeats the key", async () => {
-  const options = { key: "sk-or-secret", session: "s", signal: new AbortController().signal, server: "https://example.test" };
+  const options = { key: "sk-or-secret", session: "s", signal: new AbortController().signal, server: "https://example.test", effort: "low" };
   const ask = (answer: typeof fetch): Promise<void> => askModel({ messages: [], tools: [] }, () => {}, { ...options, fetch: answer });
   await assert.rejects(ask(async () => new Response("{}", { status: 402 })), /out of credit/);
   await assert.rejects(ask(async () => { throw new TypeError("sk-or-secret"); }), (error: Error) => /cannot be reached/.test(error.message) && !error.message.includes("secret"));
@@ -85,11 +85,15 @@ test("a voice session speaks GPT-Live's protocol", () => {
 });
 
 test("a voice that cannot connect says why once", () => {
-  const socket = new FakeSocket();
-  const events: LiveEvent[] = [];
-  new LiveSession(socket, [], (event) => events.push(event));
-  socket.tell("error");
-  socket.tell("close", { code: 1006 });
-  assert.equal(events.length, 1);
-  assert.match((events[0] as { reason: string }).reason, /could not connect/);
+  const start = (happens: (socket: FakeSocket) => void): string[] => {
+    const socket = new FakeSocket();
+    const events: LiveEvent[] = [];
+    new LiveSession(socket, [], (event) => events.push(event));
+    happens(socket);
+    socket.tell("close", { code: 1006 });
+    return events.map((event) => (event.type === "closed" ? event.reason : event.type));
+  };
+  assert.deepEqual(start((socket) => socket.tell("refused", { code: 403, reason: "No realtime access." })), ["OpenRouter does not let this key use the model: No realtime access."]);
+  assert.match(start((socket) => socket.tell("refused", { code: 402 }))[0]!, /out of credit/);
+  assert.match(start((socket) => socket.tell("error"))[0]!, /cannot be reached/);
 });
