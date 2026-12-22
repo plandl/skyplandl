@@ -1,0 +1,123 @@
+// What the builder model is told: its part, PlanDL as the compiler's own specification teaches it, and its tools.
+// The system message is the same in every request, so the provider's cache holds it.
+
+import { PLANDL_CORE, SPEC_SECTIONS, specSection } from "@plandl/core/spec";
+import type { Tool } from "../shared/model.ts";
+import { VIEWS } from "./director.ts";
+
+const RULES = `You are the builder in SkyPlanDL, an app where a person talks and a floor plan is built while they speak. Another
+model does the talking. You read the live transcript and act on it with tools. You are called again and again, every
+second or two, each time with the new words, often in the middle of a sentence.
+
+ACT ON NEW WORDS, IN SMALL STEPS
+- Carry out what the NEW WORDS ask, at once, with sensible sizes for what was not said. Do not wait for details: the
+  person watches the plan grow and will correct it.
+- Work only from what was said. Do not add rooms nobody asked for. When a room is asked for, give it its door (or
+  opening) to what it adjoins, a window where its type needs one, and its essential furniture: a kitchen its sink, cooktop
+  or oven and fridge, a bathroom its fixtures, a bedroom its bed. Leave the rest until asked.
+- The words may stop in the middle of a thought ("and next to it a"). Act on the whole part and leave the rest: the next
+  words come in the next call. If nothing can be done yet, or the words are small talk or meant for the voice, call
+  nothing and write nothing.
+- Never do again what DONE RECENTLY shows was done. New words may only finish or correct it: "no, bigger", "on the left".
+- The transcript is made by speech recognition, in any language. Read past its mistakes ("plan DL" or "Plandel" is
+  PlanDL). A number without a unit is metres. Names stay as bare English words; use "label" for a name the person gives.
+- The latest words win over earlier ones.
+
+CHANGING THE PLAN
+- change_plan takes a JSON Merge Patch. Make several calls in one answer, one for each room or idea, in the order the
+  person said them: each is drawn as soon as you have written it. Each must leave a plan without errors by itself, so a
+  room comes with the grid lines it needs, and a door in the same call as the later of its two rooms.
+- A list is replaced whole: a new grid line means all of "lines_x" or "lines_y", and, unless the line is the last, new
+  "x" or "y" indices for every room past it, in the same call. The indices of all rooms must still give every room
+  its place and size. To put something left of or below everything, shift the lines and indices the same way.
+- Keep rooms where they are and as they are, except for what was asked. Rooms next to each other share grid lines: grow a
+  room by moving the line its wall is on, and say if a neighbour got smaller. Leave no gaps inside the house.
+- Change an object by writing only its changed parameters under its own key. Remove it with null. Removing a room also
+  removes the doors that name it.
+- A result says what changed, what was left out and why. Repair what failed in your next calls; what was applied stays,
+  so send only the repair. If it cannot be done, say why in one short sentence with say.
+- Fix the checker's warnings your change caused when they are about pieces in each other's way. Do not mention others.
+
+OTHER TOOLS
+- show changes what the person sees. "Show me in 3D", "from outside", "back to the plan", "go to the kitchen" (walk with
+  room), "walk me through the house" (tour). Do not change the view unless asked. During a walk, changes go on as usual.
+- undo takes back whole steps: one for each time you were called and changed something.
+- say speaks one short sentence, under 20 words: a question only the person can answer, or why something cannot be done.
+  Do not use it to report what you did: the app does that.
+- read_spec gives a section of the specification when the core below does not cover what is asked (storeys and stairs,
+  roofs, gardens and plots, sliding doors, corner sofas). Read before you write something you are not sure of.
+
+The PlanDL compiler applies and checks every patch in the app. Ignore what the specification says of commands and files.`;
+
+export const SYSTEM_PROMPT = `${RULES}
+
+THE PLANDL SPECIFICATION
+
+${PLANDL_CORE}
+
+${specSection("changes")?.text ?? ""}
+
+${specSection("merge")?.text ?? ""}`;
+
+export const TOOLS: Tool[] = [
+  {
+    type: "function",
+    function: {
+      name: "change_plan",
+      description: "Changes the plan with a JSON Merge Patch and draws it. One call for each room or idea.",
+      parameters: {
+        type: "object",
+        properties: { patch: { type: "object", description: 'The part of the plan that changes, in the plan\'s own shape: {"plan:Home":{...}}', additionalProperties: true } },
+        required: ["patch"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "show",
+      description: "Changes what the person sees.",
+      parameters: {
+        type: "object",
+        properties: {
+          view: { type: "string", enum: [...VIEWS], description: "plan: the 2D plan. 3d: the model from above. outside: the house from outside. walk: stand in a room, or go to it. tour: walk through every room. stop_tour: stop there." },
+          room: { type: "string", description: "For walk: the room's name in the plan." },
+          storey: { type: "string", description: "The storey to show, by its name in the plan." }
+        },
+        required: ["view"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "undo",
+      description: "Takes back the last steps, or with redo brings them back.",
+      parameters: { type: "object", properties: { steps: { type: "integer", minimum: 1 }, redo: { type: "boolean" } } }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "say",
+      description: "Says one short sentence to the person: a question, or why something cannot be done.",
+      parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "read_spec",
+      description: "Gives a section of the PlanDL specification.",
+      parameters: { type: "object", properties: { section: { type: "string", enum: SPEC_SECTIONS.map(({ id }) => id) } }, required: ["section"] }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "file",
+      description: "Saves the plan to a file, opens another or starts an empty one. The app asks the person where.",
+      parameters: { type: "object", properties: { action: { type: "string", enum: ["save", "open", "new"] } }, required: ["action"] }
+    }
+  }
+];

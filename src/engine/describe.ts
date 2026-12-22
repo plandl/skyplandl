@@ -1,0 +1,98 @@
+// What a change did, in a few plain words: for the voice, which reports it, and for the list of what was done.
+
+import type { PlanChange, ResolvedPlan } from "@plandl/core";
+import { isObject, pointerKeys } from "./plan.ts";
+import type { Json } from "./plan.ts";
+
+const SPACE = /^(room|terrace|stair|void):(.+)$/;
+
+/** "MainBedroom" and "Bed-2" as words, and "Living" as the living room it is. */
+export function spoken(name: string): string {
+  const words = name.replace(/[-_]/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([a-z])(\d)/gi, "$1 $2").toLowerCase();
+  return /^(living|dining|utility)( \d+)?$/.test(words) ? words.replace(/^\w+/, "$& room") : words;
+}
+
+function find(json: Json, keys: readonly string[]): unknown {
+  let at: unknown = json;
+  for (const key of keys) at = isObject(at) ? at[key] : undefined;
+  return at;
+}
+
+function named(json: Json, keys: readonly string[]): string {
+  const key = keys.at(-1)!;
+  const object = find(json, keys);
+  const [kind, name] = key.split(/:(.*)/s) as [string, string | undefined];
+  if (SPACE.test(key)) {
+    const label = isObject(object) && typeof object.label === "string" ? object.label.toLowerCase() : spoken(name!);
+    return kind === "room" || label.includes(kind) ? label : `${label} ${kind}`;
+  }
+  const between = isObject(object) && Array.isArray(object.between) ? (object.between as string[]) : undefined;
+  if (between) {
+    if (between.includes("outside")) return kind === "door" ? "front door" : `${kind} to the outside`;
+    return `${kind} between ${between.map((space) => spoken(space)).join(" and ")}`;
+  }
+  return kind.replaceAll("_", " ").replace(/^tv/, "TV");
+}
+
+function metres(length: number): string {
+  return String(Math.round(length / 100) / 10);
+}
+
+/** "3.9 by 2.9 metres" for a room of the plan. */
+export function sizeOf(plan: ResolvedPlan | undefined, name: string): string | undefined {
+  const room = plan?.rooms.find((one) => one.name === name);
+  if (!room?.innerDimensions) return undefined;
+  const [width, depth] = room.innerDimensions;
+  return `${metres(width)} by ${metres(depth)} metres`;
+}
+
+function list(items: readonly string[]): string {
+  return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+/**
+ * The changes as short sentences: "Added kitchen, 3.9 by 2.9 metres, with window and sink". Objects inside a space
+ * that was itself added are told with it.
+ */
+export function describeChanges(changes: readonly PlanChange[], before: Json, after: Json, plan: ResolvedPlan | undefined, planBefore?: ResolvedPlan): string[] {
+  const told: string[] = [];
+  const objects = changes.map((change) => ({ ...change, keys: pointerKeys(change.pointer) }));
+  for (const { change, keys, fields } of objects) {
+    const key = keys.at(-1)!;
+    if (/^(grid|gridline|default|plan|plot|version|storey)(:|$)/.test(key)) {
+      if (key.startsWith("storey:")) told.push(`${change} ${spoken(key.slice("storey:".length))} storey`);
+      continue;
+    }
+    const parent = keys.at(-2) ?? "";
+    const source = change === "removed" ? before : after;
+    const space = SPACE.exec(key);
+    if (space) {
+      if (change === "changed" && fields?.every((field) => field === "x" || field === "y")) continue;
+      const size = change === "removed" ? undefined : sizeOf(plan, space[2]!);
+      const inside = change === "added" ? Object.keys((find(after, keys) as Json | undefined) ?? {}).filter((child) => isObject(find(after, [...keys, child]))) : [];
+      const holds = inside.length > 0 ? ` with ${list([...new Set(inside.map((child) => named(after, [...keys, child])))])}` : "";
+      told.push(`${change} ${named(source, keys)}${size ? `, ${size}` : ""}${holds}`);
+      continue;
+    }
+    // Told with its room, when the room is new too.
+    if (change === "added" && objects.some((other) => other.change === "added" && other.keys.join("/") === keys.slice(0, -1).join("/"))) continue;
+    const where = SPACE.exec(parent) ? ` in ${named(source, keys.slice(0, -1))}` : "";
+    const moved = change === "changed" && fields?.some((field) => field === "wall" || field === "offset") ? "moved" : change;
+    told.push(`${moved} ${named(source, keys)}${where}`);
+  }
+  // A line of the grid that moved: the rooms it made larger or smaller.
+  for (const room of plan?.rooms ?? []) {
+    const was = planBefore?.rooms.find((one) => one.name === room.name);
+    if (!was || Math.abs(was.area - room.area) < 1e4) continue;
+    told.push(`${spoken(room.name)} is ${room.area > was.area ? "larger" : "smaller"}, now ${sizeOf(plan, room.name) ?? `${Math.round(room.area / 1e6)} square metres`}`);
+  }
+  return [...new Set(told)];
+}
+
+/** The rooms and their sizes, one line each, as the model reads them. */
+export function roomLines(plan: ResolvedPlan | undefined): string {
+  if (!plan) return "(no rooms yet)";
+  return plan.rooms
+    .map((room) => `${room.name}${room.storey ? ` [${room.storey}]` : ""}: ${room.innerDimensions ? `${room.innerDimensions.join("x")}mm inside` : "not a rectangle"}, ${(room.area / 1e6).toFixed(1)}m2`)
+    .join("\n");
+}
