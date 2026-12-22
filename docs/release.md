@@ -1,4 +1,4 @@
-# Releasing, and Windows
+# Releasing, Windows and Linux
 
 ## A macOS download
 
@@ -12,12 +12,10 @@ Then, in `src-tauri/tauri.conf.json` under `bundle.macOS`: the certificate's ide
 
 Such a build keeps its microphone and Keychain permissions from one version to the next. Builds signed for one computer do not.
 
-## Windows
+## Windows and Linux
 
-The app has not been built on Windows yet. Its code allows for it: Tauri uses WebView2 there, and the key goes to the Credential Manager. To do:
+`install.ps1` and `install.sh` build the app from source on the person's own computer, and CI runs both, on Windows and Ubuntu, and plays the demo in the window. To do:
 
-- an `.ico` icon, an installer, and a first build in CI;
-- run it with a real microphone and speakers, above all to hear whether the echo is cancelled;
-- a code-signing certificate, or Windows warns about the download.
-
-The Electron version is built on Windows in CI, and has not been tried there by hand.
+- talk to it there with a real microphone and speakers, above all to hear whether the echo is cancelled;
+- opening a `.plandl.json` file from the file manager (it comes as an argument there, not as an event);
+- for a download that needs no building: an installer for Windows with a code-signing certificate, or Windows warns about it, and an AppImage or packages for Linux.

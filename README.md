@@ -13,11 +13,11 @@ Talk, and a floor plan is built as you speak. SkyPlanDL is a desktop app: you de
 - **Interrupt it.** The app listens while it speaks and stops when you do. Esc stops whatever it is doing.
 - **Your files.** Plans are open [PlanDL](https://plandl.org) files (`.plandl.json`), opened and saved wherever you like.
 
-It is an early version. It was made and tried on macOS; on Windows and Linux it is built and its demo is run by CI, and nobody has talked to it there yet.
+It is an early version, made on macOS. CI installs it and plays its demo on macOS, Windows and Ubuntu. Talking has been tried with recorded speech on macOS only, not yet on Windows or Linux.
 
 ## Install
 
-One line builds the newest version from source and installs it. It takes a few minutes.
+One line builds the newest version from source and installs it. It takes 5 to 10 minutes.
 
 **macOS** 14.5 or newer, in Terminal:
 
