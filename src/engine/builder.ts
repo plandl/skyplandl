@@ -10,7 +10,7 @@ import type { View, ViewCommand } from "./director.ts";
 import { waitFor } from "./pace.ts";
 import { diagnosticLine, isObject } from "./plan.ts";
 import type { Json, PlanStore } from "./plan.ts";
-import { SYSTEM_PROMPT, TOOLS } from "./prompt.ts";
+import { REVIEW, SYSTEM_PROMPT, TOOLS } from "./prompt.ts";
 import { interrupts, quickOrder } from "./quick.ts";
 import type { Transcript } from "./transcript.ts";
 
@@ -50,8 +50,9 @@ export interface BuilderOptions {
 
 /** How often the model may answer in one step: the first answer, then repairs. */
 const ROUNDS = 4;
-/** The last words of a request may come this long after the voice asks for it; later ones begin another, ms. */
-const ASKED_FOR = 500;
+/** After a pause of this long, ms, what was asked in at least so many words is compared with the plan. */
+const REVIEW_AFTER = 350;
+const REVIEW_WORDS = 8;
 const REMEMBERED = 8;
 const NOTES = 14;
 
@@ -62,6 +63,8 @@ interface Outcome {
   text: string;
   /** The model has to see this and answer again. */
   again: boolean;
+  /** Because pieces are in each other's way, which is worth one more answer. */
+  collided?: boolean;
 }
 
 export class Builder {
@@ -71,9 +74,9 @@ export class Builder {
   private readonly host: BuilderHost;
   private readonly now: () => number;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** When the voice last asked for a request to be done; -Infinity once it has been. */
-  private askedAt = -Infinity;
   private running: AbortController | undefined;
+  /** Said since the last pause, and not yet compared with the plan. */
+  private unreviewed = "";
   private readonly recent: { text: string; changed: boolean }[] = [];
 
   constructor(store: PlanStore, transcript: Transcript, model: ModelClient, host: BuilderHost, options: BuilderOptions = {}) {
@@ -93,7 +96,12 @@ export class Builder {
 
   /** Nothing is being done and nothing waits. */
   get settled(): boolean {
-    return !this.running && this.transcript.pending.words === 0;
+    return !this.running && this.transcript.pending.words === 0 && !this.toReview;
+  }
+
+  /** Small models forget the last things of a long sentence: those are looked at once more. */
+  private get toReview(): boolean {
+    return this.unreviewed.split(/\s+/).length >= REVIEW_WORDS;
   }
 
   private heard(): void {
@@ -101,15 +109,10 @@ export class Builder {
     this.schedule();
   }
 
-  /** The voice has understood a request: act on the words now, without waiting for quiet. */
-  ask(): void {
-    this.askedAt = this.now();
-    this.schedule();
-  }
-
   /** Stops the step being done; what it has changed so far stays, as one step to undo. */
   stop(): void {
     this.running?.abort();
+    this.unreviewed = "";
     this.transcript.take();
     clearTimeout(this.timer);
   }
@@ -117,15 +120,16 @@ export class Builder {
   private schedule(): void {
     clearTimeout(this.timer);
     if (this.running) return;
-    const wait = waitFor(this.transcript.pending, this.now(), this.now() - this.askedAt < ASKED_FOR);
-    if (wait === undefined) return;
-    this.timer = setTimeout(() => void this.run(), wait);
+    const wait = waitFor(this.transcript.pending, this.now());
+    if (wait !== undefined) this.timer = setTimeout(() => void this.run(), wait);
+    else if (this.toReview) this.timer = setTimeout(() => void this.run(true), REVIEW_AFTER);
+    else this.unreviewed = "";
   }
 
-  private async run(): Promise<void> {
+  private async run(review = false): Promise<void> {
     if (this.running) return;
-    this.askedAt = -Infinity;
-    const words = this.transcript.take();
+    const words = review ? this.unreviewed : this.transcript.take();
+    if (review) this.unreviewed = "";
     if (words === "") return;
     const controller = new AbortController();
     this.running = controller;
@@ -133,9 +137,10 @@ export class Builder {
     const report: StepReport = { heard: words, done: [], failed: [], say: [], quick: false };
     const before = this.store.json;
     const planBefore = this.store.plan;
-    this.store.beginStep(words);
+    const goesOn = this.store.beginStep(words, review);
     try {
-      if (!this.quick(words, report)) await this.step(words, report, controller.signal);
+      if (review || !this.quick(words, report)) await this.step(words, report, controller.signal, review);
+      if (!review && !report.quick && !controller.signal.aborted) this.unreviewed = `${this.unreviewed} ${report.heard}`.trim();
     } catch (error) {
       if (!controller.signal.aborted) {
         const message = error instanceof Error ? error.message : String(error);
@@ -148,7 +153,7 @@ export class Builder {
     // Undone steps are no steps any more: the numbers begin again.
     const undone = report.done.some((one) => /^(undid|redid|did it again)/.test(one));
     if (undone) for (const one of this.recent) one.changed = false;
-    this.remember(report, controller.signal.aborted, !undone && this.store.json !== before);
+    if (!review || report.done.length + report.failed.length > 0) this.remember(report, controller.signal.aborted, !undone && this.store.json !== before, goesOn);
     this.running = undefined;
     // The words that came meanwhile first: the voice reports when all is done.
     this.schedule();
@@ -156,8 +161,13 @@ export class Builder {
     this.host.onState("idle");
   }
 
-  private remember({ heard, done, failed }: StepReport, stopped: boolean, changed: boolean): void {
+  private remember({ heard, done, failed }: StepReport, stopped: boolean, changed: boolean, goesOn: boolean): void {
     const what = [...done, ...failed.map((one) => `could not: ${one}`), ...(stopped ? ["stopped by the person"] : [])];
+    const last = this.recent.at(-1);
+    if (goesOn && last) {
+      last.text += `; then ${what.join("; ")}`;
+      return;
+    }
     this.recent.push({ text: `"${heard}" -> ${what.join("; ") || "nothing"}`, changed });
     if (this.recent.length > REMEMBERED) this.recent.shift();
   }
@@ -186,7 +196,7 @@ export class Builder {
     return true;
   }
 
-  private context(words: string): string {
+  private context(words: string, review: boolean): string {
     const { plan } = this.store;
     const warnings = plan?.diagnostics.filter(({ severity }) => severity === "warning") ?? [];
     return [
@@ -196,12 +206,12 @@ export class Builder {
       `ON SCREEN: ${this.host.view()}`,
       this.recent.length > 0 ? `DONE RECENTLY (what was said -> what was done; each that changed the plan is a step for undo, the last is 1)\n${this.steps()}` : "",
       `CONVERSATION SO FAR\n${this.transcript.recent()}`,
-      `NEW WORDS\n"${words}"`
+      review ? `CHECK\nThe person has paused. They said: "${words}"\n${REVIEW}` : `NEW WORDS\n"${words}"`
     ].filter(Boolean).join("\n\n");
   }
 
-  private async step(words: string, report: StepReport, signal: AbortSignal): Promise<void> {
-    const messages: Message[] = [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: this.context(words) }];
+  private async step(words: string, report: StepReport, signal: AbortSignal, review: boolean): Promise<void> {
+    const messages: Message[] = [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: this.context(words, review) }];
     let mended = false;
     for (let round = 0; round < ROUNDS; round += 1) {
       const calls: ToolCall[] = [];
@@ -229,7 +239,7 @@ export class Builder {
         return;
       }
       failed = [];
-      mended = true;
+      mended ||= results.some(({ collided }) => collided);
       messages.push({
         role: "assistant",
         content: null,
@@ -311,6 +321,7 @@ export class Builder {
     }
     if (collisions.length > 0) lines.push("New warnings to mend:", ...collisions.slice(0, 6).map((one) => `- ${diagnosticLine(one)}`));
     // Warnings are worth one more answer, but not while the person goes on talking.
-    return { text: lines.join("\n"), again: leftOut.length > 0 || (collisions.length > 0 && !mended && this.transcript.pending.words === 0) };
+    const collided = collisions.length > 0 && !mended && this.transcript.pending.words === 0;
+    return { text: lines.join("\n"), again: leftOut.length > 0 || collided, collided };
   }
 }

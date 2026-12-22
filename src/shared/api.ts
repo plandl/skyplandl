@@ -4,24 +4,22 @@
 
 import type { ModelEvent, ModelRequest } from "./model.ts";
 
-/** What GPT-Live tells, for the window: its protocol stays in src/main/live.ts. */
+/** What the voice tells, for the window: its protocol stays in src/main/live.ts. */
 export type LiveEvent =
   | { type: "started" }
   | { type: "audio"; pcm: ArrayBuffer }
-  | { type: "words"; speaker: "person" | "voice"; text: string; startMs?: number; endMs?: number }
-  | { type: "delegated"; id: string }
-  | { type: "seconds"; seconds: number }
+  | { type: "words"; speaker: "person" | "voice"; text: string }
+  /** Someone begins to speak, or stops. */
+  | { type: "speaking"; speaker: "person" | "voice"; speaks: boolean }
+  | { type: "cost"; dollars: number }
   | { type: "closed"; reason: string; again: boolean };
 
 export type LiveCommand =
-  | { type: "aloud" | "silent"; text: string; delegation: string | null }
-  | { type: "mute"; muted: boolean }
+  /** A line for the voice: "SAY: ..." or "TELL: ...". */
+  | { type: "aloud"; text: string }
+  /** No more sound comes for now. */
+  | { type: "mute" }
   | { type: "close" };
-
-export interface HistoryLine {
-  speaker: "person" | "voice";
-  text: string;
-}
 
 export interface KeyState {
   stored: boolean;
@@ -55,7 +53,7 @@ export interface SkyApi {
   };
   live: {
     /** Asks for the microphone, then connects. Rejects with a message fit to show. */
-    start(history: HistoryLine[]): Promise<void>;
+    start(): Promise<void>;
     audio(pcm: ArrayBuffer): void;
     send(command: LiveCommand): void;
     onEvent(listener: (event: LiveEvent) => void): void;

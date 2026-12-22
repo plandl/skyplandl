@@ -39,8 +39,8 @@ try {
   const { heardMs } = server.seen;
   await sleep(500);
   assert.equal(server.seen.heardMs, heardMs, "nothing is sent while muted");
-  assert.deepEqual(server.seen.muted, ["session.input_audio.mute"]);
-  assert.ok(server.seen.commentary.length >= 3, "the voice was told what was done");
+  assert.ok(server.seen.told.length >= 1, "the voice was told what was done, once it was quiet");
+  assert.ok(server.seen.told.every((line) => /^(SAY|TELL): /.test(line)));
   assert.deepEqual(server.seen.problems, []);
   assert.deepEqual(app.problems, []);
   console.log(`The voice's way works with a stand-in: ${server.seen.sentences} sentences, ${Math.round(heardMs / 1000)} s of sound sent, ${server.seen.requests} requests.`);

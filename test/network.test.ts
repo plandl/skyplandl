@@ -55,40 +55,42 @@ class FakeSocket implements Socket {
   message(event: unknown): void { this.tell("message", { data: JSON.stringify(event) }); }
 }
 
-test("a voice session speaks GPT-Live's protocol", () => {
+test("a voice session speaks Muse's protocol, and says only what it is given", () => {
   const socket = new FakeSocket();
   const events: LiveEvent[] = [];
-  const live = new LiveSession(socket, [{ speaker: "person", text: "A kitchen" }, { speaker: "voice", text: "Done" }], (event) => events.push(event));
+  const live = new LiveSession(socket, (event) => events.push(event));
   socket.tell("open");
-  const [start] = socket.sent;
-  assert.equal(start!.type, "session.start");
-  assert.equal(start!.session.model, "gpt-live-1.2");
-  assert.deepEqual(start!.session.input.map((one: any) => [one.role, one.content[0].type]), [["user", "input_text"], ["assistant", "output_text"]]);
+  assert.equal(socket.sent[0]!.type, "session.update");
+  assert.equal(socket.sent[0]!.session.audio.input.turn_detection.create_response, false);
   live.audio(new Int16Array([1, 2]).buffer);
-  assert.equal(socket.sent.length, 1, "no sound before the session has started");
-  socket.message({ type: "session.started" });
+  live.command({ type: "aloud", text: "SAY: Hello" });
+  assert.equal(socket.sent.length, 1, "nothing before the session has started");
+  socket.message({ type: "error", error: { code: "session_option_ignored", message: "x" } });
+  socket.message({ type: "session.updated" });
   live.audio(new Int16Array([1, 2]).buffer);
-  assert.deepEqual(socket.sent[1], { type: "session.input_audio.append", audio: "AQACAA==" });
-  socket.message({ type: "session.input_transcript.delta", delta: "A hall", start_ms: 0, end_ms: 400 });
-  socket.message({ type: "session.delegation.created", offset_ms: 400, delegation: { id: "d1", target: "client" } });
-  socket.message({ type: "session.output_audio.delta", delta: "AQACAA==" });
-  socket.message({ type: "session.usage.updated", usage: { seconds: 60 } });
-  live.command({ type: "aloud", text: "Done: added hall.", delegation: "d1" });
-  live.command({ type: "mute", muted: true });
-  assert.deepEqual(socket.sent.slice(2).map(({ type, delegation_id, content }) => [type, delegation_id, content]), [
-    ["session.commentary.append", "d1", "Done: added hall."],
-    ["session.input_audio.mute", undefined, undefined]
+  live.command({ type: "aloud", text: "TELL: added hall" });
+  assert.deepEqual(socket.sent.slice(1), [
+    { type: "input_audio_buffer.append", audio: "AQACAA==" },
+    { type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: "TELL: added hall" }] } },
+    { type: "response.create" }
   ]);
-  assert.deepEqual(events.map(({ type }) => type), ["started", "words", "delegated", "audio", "seconds"]);
+  socket.message({ type: "input_audio_buffer.speech_started" });
+  socket.message({ type: "conversation.item.input_audio_transcription.delta", delta: "A hall" });
+  socket.message({ type: "input_audio_buffer.speech_stopped" });
+  socket.message({ type: "response.created" });
+  socket.message({ type: "response.output_audio.delta", delta: "AQACAA==" });
+  socket.message({ type: "response.done" });
+  socket.message({ type: "openrouter.session.cost", cost_dollars: 0.004 });
+  assert.deepEqual(events.map((event) => (event.type === "speaking" ? `${event.speaker} ${event.speaks}` : event.type)), ["started", "person true", "words", "person false", "voice true", "audio", "voice false", "cost"]);
   socket.tell("close", { code: 1000, reason: "max_session_duration" });
-  assert.deepEqual(events.at(-1), { type: "closed", reason: "The voice session reached its 30 minutes.", again: true });
+  assert.deepEqual(events.at(-1), { type: "closed", reason: "The voice session reached its time limit.", again: true });
 });
 
 test("a voice that cannot connect says why once", () => {
   const start = (happens: (socket: FakeSocket) => void): string[] => {
     const socket = new FakeSocket();
     const events: LiveEvent[] = [];
-    new LiveSession(socket, [], (event) => events.push(event));
+    new LiveSession(socket, (event) => events.push(event));
     happens(socket);
     socket.tell("close", { code: 1006 });
     return events.map((event) => (event.type === "closed" ? event.reason : event.type));

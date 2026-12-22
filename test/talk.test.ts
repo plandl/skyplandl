@@ -12,7 +12,6 @@ test("a clause is acted on soon, words that go on later, and long speech without
   assert.equal(waitFor(pending("a kitchen on the right", 900, 1000), 1000), PACE.afterWords);
   assert.equal(waitFor(pending("a kitchen on the", 900, 1000), 1000), PACE.afterUnfinished);
   assert.equal(waitFor(pending("a kitchen on the right three metres wide", 0, 1550), 1550), PACE.longest - 1550);
-  assert.equal(waitFor(pending("a kitchen on the", 900, 1000), 1000, true), 0);
   assert.equal(waitFor({ ...pending("", 0, 0), words: 0 }, 1000), undefined);
 });
 
@@ -43,20 +42,28 @@ test("fragments of overlapping speech make lines, and the person's new words are
   assert.equal(transcript.lines.length, 3);
 });
 
-test("the voice is told aloud when it waits for an answer, and silently when it does not", () => {
+test("the voice is given what was done once all is, and never while someone speaks", () => {
   const said: string[] = [];
-  let settled = true;
-  const link = new VoiceLink({ aloud: (text, id) => said.push(`aloud ${id}: ${text}`), silent: (text, id) => said.push(`silent ${id}: ${text}`) }, () => settled);
+  let settled = false;
+  const link = new VoiceLink((text) => said.push(text), () => settled);
   const step = { heard: "", done: ["added kitchen"], failed: [], say: [], quick: false };
+  link.person(true);
   link.report(step);
-  assert.match(said[0]!, /^silent null: Done: added kitchen\./);
-  settled = false;
-  link.delegated("d1");
-  link.report({ ...step, done: ["added hall"] });
-  assert.deepEqual(said.slice(1), ["silent d1: "]);
+  link.person(false);
+  assert.deepEqual(said, [], "more is being done");
   settled = true;
-  link.flush();
-  assert.equal(said.at(-1), "aloud d1: Done: added kitchen. Done: added hall.");
-  link.report({ ...step, done: [], failed: ["the sofa does not fit"] });
-  assert.equal(said.at(-1), "aloud null: Could not do it: the sofa does not fit.");
+  link.report({ ...step, done: ["moved sofa in living room", "added hall"] });
+  assert.deepEqual(said.splice(0), ["TELL: added kitchen; added hall"]);
+  link.voice(true);
+  link.report({ ...step, done: [], failed: ["the sofa does not fit"], say: ["Where should the sofa go?"] });
+  assert.deepEqual(said, [], "it is still speaking");
+  link.voice(false);
+  assert.deepEqual(said.splice(0), ["SAY: Where should the sofa go?"]);
+  link.person(true);
+  link.person(false);
+  assert.deepEqual(said.splice(0), ["SAY: Where should the sofa go?"], "the person spoke first: asked again");
+  link.voice(true);
+  link.voice(false);
+  link.report({ ...step, done: ["showing the model in 3D"], quick: true });
+  assert.deepEqual(said, []);
 });

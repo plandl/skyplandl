@@ -1,62 +1,80 @@
-// Between the builder and the voice: what the voice is told aloud, what it is told silently, and when. The voice hears
-// the person itself; it hands over a request ("delegation") and waits to be told what came of it.
+// Between the builder and the voice. The voice model says only what it is given here, so it never tells of a change that
+// was not made. A line sent while the person speaks, or while the voice does, would be lost: it waits here.
 
 import type { StepReport } from "./builder.ts";
 
-export interface VoiceLine {
-  /** Spoken, in the voice's own words. */
-  aloud(text: string, delegation: string | null): void;
-  /** Known to the voice, not spoken. */
-  silent(text: string, delegation: string | null): void;
-}
+/** More than this is not worth hearing: the person sees the plan. */
+const TOLD = 600;
+const FAILED = "could not do it: ";
 
 export class VoiceLink {
-  private readonly line: VoiceLine;
+  private readonly speak: (text: string) => void;
   private readonly settled: () => boolean;
-  private delegation: string | undefined;
-  private untold: string[] = [];
+  private exact: string[] = [];
+  private done: string[] = [];
+  /** Sent, and not begun to be heard. */
+  private sent: string[] = [];
+  private personSpeaks = false;
+  private voiceSpeaks = false;
 
-  constructor(line: VoiceLine, settled: () => boolean) {
-    this.line = line;
+  constructor(speak: (text: string) => void, settled: () => boolean) {
+    this.speak = speak;
     this.settled = settled;
   }
 
-  /** The voice hands over a request. Its automatic "one moment" is held back: the plan is already changing. */
-  delegated(id: string): void {
-    this.delegation = id;
-    this.line.silent("", id);
-  }
-
-  report({ done, failed, say }: StepReport): void {
-    const told = done.length > 0 ? sentence(`Done: ${done.join("; ")}`) : "";
-    // What the model wants said, and what went wrong, is said at once.
-    const urgent = [...say, ...(say.length === 0 ? failed.map((one) => sentence(`Could not do it: ${one.slice(0, 300)}`)) : [])];
-    if (urgent.length > 0) {
-      this.line.aloud([...this.untold, told, ...urgent].filter(Boolean).join(" "), this.delegation ?? null);
-      this.untold = [];
-      this.delegation = undefined;
-      return;
-    }
-    if (told) {
-      this.untold.push(told);
-      if (this.delegation === undefined) this.line.silent(`${told} The person can see it. No need to say it.`, null);
-    }
+  report({ done, failed, say, quick }: StepReport): void {
+    // A newer question takes the place of an older one, and so does a change: it was answered.
+    if (say.length > 0 || (!quick && done.length > 0)) this.exact = [...say];
+    if (say.length === 0) this.done.push(...failed.map((one) => `${FAILED}${one.slice(0, 300)}`));
+    // What a short order did is on the screen at once: "3D" needs no answer.
+    if (!quick) this.done.push(...done);
     this.flush();
   }
 
-  /** Answers the voice's request, once nothing is left to do for it. */
+  /** A sentence of the app's own. */
+  say(text: string): void {
+    this.exact.push(text);
+    this.flush();
+  }
+
+  person(speaks: boolean): void {
+    this.personSpeaks = speaks;
+    if (speaks) {
+      // The person came first: the line was dropped. What was done they see; a question is asked again.
+      this.exact.unshift(...this.sent);
+      this.sent = [];
+      this.done = this.done.filter((one) => one.startsWith(FAILED));
+    } else this.flush();
+  }
+
+  voice(speaks: boolean): void {
+    this.voiceSpeaks = speaks;
+    if (speaks) this.sent = [];
+    else this.flush();
+  }
+
+  /** Says what there is to say, once nothing is left to do and nobody speaks. */
   flush(): void {
-    if (this.delegation === undefined || !this.settled()) return;
-    const what = this.untold.join(" ") || "Nothing on the plan needed to change.";
-    this.line.aloud(what.slice(-1200), this.delegation);
-    this.untold = [];
-    this.delegation = undefined;
+    if (this.personSpeaks || this.voiceSpeaks || this.sent.length > 0 || !this.settled()) return;
+    if (this.exact.length > 0) this.speak(`SAY: ${this.exact.join(" ")}`);
+    else if (this.done.length > 0) this.speak(`TELL: ${worthTelling(this.done).join("; ").slice(-TOLD)}`);
+    else return;
+    this.sent = this.exact;
+    this.exact = [];
+    this.done = [];
   }
 
   reset(): void {
-    this.delegation = undefined;
-    this.untold = [];
+    this.exact = [];
+    this.done = [];
+    this.sent = [];
+    this.personSpeaks = false;
+    this.voiceSpeaks = false;
   }
 }
 
-const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
+/** Pieces that were moved to make room, and the undoing itself, only when there is nothing else to tell. */
+function worthTelling(done: string[]): string[] {
+  const main = done.filter((one) => !/^(moved|changed|undid|redid) /.test(one));
+  return main.length > 0 ? main : done;
+}

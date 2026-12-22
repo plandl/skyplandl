@@ -97,6 +97,8 @@ export class PlanStore {
   private past: HistoryEntry[] = [];
   private future: HistoryEntry[] = [];
   private step: { label: string; recorded: boolean } | undefined;
+  /** The last step changed the plan, and nothing was undone since: it can be gone on with. */
+  private goesOn = false;
   private savedText = "";
   private readonly listeners = new Set<() => void>();
 
@@ -131,12 +133,16 @@ export class PlanStore {
     return () => this.listeners.delete(listener);
   }
 
-  /** What is changed until endStep() is undone together, under `label` (what the person said). */
-  beginStep(label: string): void {
-    this.step = { label, recorded: false };
+  /** What is changed until endStep() is undone together, under `label` (what the person said). Going on, it is undone
+      together with the step before, if that changed anything; says whether it is. */
+  beginStep(label: string, goOn = false): boolean {
+    const recorded = goOn && this.goesOn;
+    this.step = { label, recorded };
+    return recorded;
   }
 
   endStep(): void {
+    this.goesOn = this.step?.recorded ?? false;
     this.step = undefined;
   }
 
@@ -205,6 +211,7 @@ export class PlanStore {
       this.now = entry.before;
       labels.push(entry.label);
     }
+    this.goesOn = false;
     if (this.step) this.step.recorded = false;
     if (labels.length > 0) this.changed();
     return labels;
@@ -234,6 +241,7 @@ export class PlanStore {
     this.now = version;
     this.past = [];
     this.future = [];
+    this.goesOn = false;
     if (this.step) this.step.recorded = false;
     this.changed();
   }

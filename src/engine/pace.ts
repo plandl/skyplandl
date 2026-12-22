@@ -13,7 +13,7 @@ export interface Pending {
 /** The words end where a clause does. */
 const CLAUSE_END = /[,.;:!?…。，、]["')\]]?$/;
 /** They end on a word that wants another after it: "and", "with a", "next to the". */
-const UNFINISHED = /\b(a|an|the|and|or|with|to|of|in|on|at|by|for|from|next|into|about|is|its|it's|then|so|um|uh|like|maybe|let's|i|i'd|we|that|which|where|make|put|add|move|other|another|more|some|my|need|want|have)$/i;
+const UNFINISHED = /\b(a|an|the|and|or|with|to|of|in|on|at|by|for|from|next|into|about|is|its|it's|then|so|um|uh|like|maybe|let's|i|i'd|we|that|which|where|make|put|add|move|other|another|more|some|my|need|want|have|me|show|go|walk)$/i;
 
 export const PACE = {
   /** Quiet after a clause that ended, ms. */
@@ -28,10 +28,10 @@ export const PACE = {
 };
 
 /** How long to wait from `now` before acting on the words, ms: 0 is now, undefined when there are none. */
-export function waitFor(pending: Pending, now: number, asked = false): number | undefined {
+export function waitFor(pending: Pending, now: number): number | undefined {
   if (pending.words === 0) return undefined;
-  // Typed, or the voice asked for it: the words are complete.
-  if (pending.typed || asked) return 0;
+  // Typed words are complete.
+  if (pending.typed) return 0;
   const unfinished = UNFINISHED.test(pending.text);
   const clause = CLAUSE_END.test(pending.text);
   const quiet = unfinished ? PACE.afterUnfinished : clause && pending.words >= 3 ? PACE.afterClause : PACE.afterWords;

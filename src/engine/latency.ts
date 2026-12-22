@@ -1,8 +1,10 @@
-// How long from words to the plan: from the end of the last word a step was asked with, to its first and last change on
+// How long from words to the plan: from the last word a step was asked with, as it was heard, to its first and last change on
 // screen.
 
 export interface StepTiming {
   words: string;
+  /** When the first change was drawn, ms. */
+  at: number;
   /** ms from the last word to the first change, and to the last one. */
   first: number;
   last: number;
@@ -36,7 +38,7 @@ export class Latency {
     const step = this.open;
     this.open = undefined;
     if (!step || step.drawn.length === 0) return undefined;
-    const timing = { words: step.words, first: step.drawn[0]! - step.asked, last: step.drawn.at(-1)! - step.asked, changes: step.drawn.length, whileSpeaking: step.whileSpeaking };
+    const timing = { words: step.words, at: step.drawn[0]!, first: step.drawn[0]! - step.asked, last: step.drawn.at(-1)! - step.asked, changes: step.drawn.length, whileSpeaking: step.whileSpeaking };
     this.steps.push(timing);
     return timing;
   }

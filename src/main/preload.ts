@@ -20,7 +20,7 @@ const api: SkyApi = {
     onEvent: (listener) => void ipcRenderer.on("model:event", (_, id, event) => listener(id, event))
   },
   live: {
-    start: (history) => ipcRenderer.invoke("live:start", history),
+    start: () => ipcRenderer.invoke("live:start"),
     audio: (pcm) => ipcRenderer.send("live:audio", pcm),
     send: (command) => ipcRenderer.send("live:send", command),
     onEvent: (listener) => void ipcRenderer.on("live:event", (_, event) => listener(event))
