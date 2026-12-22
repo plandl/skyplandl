@@ -1,4 +1,4 @@
-// Talks to the real models with recorded speech in the microphone's place, and measures how soon the plan changes.
+// With the Electron version, which can be given a recording for a microphone: talks to the real models with recorded speech in the microphone's place, and measures how soon the plan changes.
 // THIS COSTS MONEY, about $0.10 a run, with the key kept in the Keychain. It stops at the limit given:
 //   node scripts/try-real.mjs --limit=1
 // Synthetic speech in a quiet room: a person at a microphone is another test. macOS only (`say`).
@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { launch, sleep } from "./drive.mjs";
+import { launch, sleep } from "./electron-drive.mjs";
 
 const option = (name) => process.argv.find((argument) => argument.startsWith(`--${name}=`))?.split("=")[1];
 const limit = Number(option("limit"));

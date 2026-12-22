@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "SkyPlanDL",
-  "identifier": "org.plandl.skyplandl.rust",
+  "identifier": "org.plandl.skyplandl",
   "version": "0.2.0",
   "build": {
     "beforeBuildCommand": "npm run build:window",

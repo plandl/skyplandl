@@ -1,4 +1,4 @@
-// Bundles the page of the Rust version into dist/window, which `tauri build` puts into the app.
+// Bundles the app's page into dist/window, which `tauri build` puts into the app.
 
 import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { build } from "esbuild";

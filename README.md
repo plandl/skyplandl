@@ -8,6 +8,7 @@ Talk, and a floor plan is built as you speak. SkyPlanDL is a desktop app: you de
 
 - **The plan grows while you talk.** "A living room, five by four, with a big window…" is drawn before you have finished the sentence.
 - **Change anything.** "Make the kitchen bigger." "Move the sofa to the other wall." "Undo."
+- **Move things while you talk.** Drag a wall, a door, the sofa, a tree or the fence, even while the AI is changing the plan: both changes are kept.
 - **Walk through it.** "Show me in 3D." "Walk me through the house." "Go to the kitchen." The plan can change during the walk, and you stay where you are.
 - **Interrupt it.** The app listens while it speaks and stops when you do. Esc stops whatever it is doing.
 - **Your files.** Plans are open [PlanDL](https://plandl.org) files (`.plandl.json`), opened and saved wherever you like.
@@ -16,7 +17,7 @@ It is an early version, for macOS on Apple silicon. Windows comes later.
 
 ## Run it
 
-There is no download yet: build it from source with [Node.js](https://nodejs.org) 22.18 or newer.
+There is no download yet: build it from source with [Node.js](https://nodejs.org) 22.18 or newer and [Rust](https://rustup.rs) 1.94 or newer, on macOS 14.5 or newer.
 
 ```sh
 git clone https://github.com/plandl/skyplandl
@@ -24,30 +25,22 @@ cd skyplandl
 npm install
 npm run demo      # the demo: no key, no microphone, no network
 npm start         # the app
-npm run package   # an app to double-click, in release/
+npm run package   # an app to double-click, in src-tauri/target/release/bundle/macos/
 ```
 
 To talk, you need an [OpenRouter](https://openrouter.ai) API key. The app asks for it the first time you press the microphone. Give the key a spending limit on openrouter.ai, and keep at least $1 of credit: OpenRouter holds $0.50 while a voice session is open.
 
-macOS asks once whether SkyPlanDL may use the microphone. Started with `npm start`, it is the terminal that macOS asks about. A new build of the app is a new app to macOS, so it may ask again for the microphone and for the key in the Keychain.
+macOS asks once whether SkyPlanDL may use the microphone. Started with `npm start`, it may be the terminal that macOS asks about. A new build of the app is a new app to macOS, so it may ask again for the microphone and for the key in the Keychain.
 
 Let the voice finish, or pause a moment after it stops: words said over it can lose their beginning, because the echo canceller takes them out with the voice.
 
 You can also type instead of talking, in the box beside the microphone.
 
-## The Rust version
+## Move things yourself
 
-This branch also holds a second build of the app, in Rust with [Tauri](https://tauri.app). It has the same engine and the same voice, a new window, and one more thing: you can move what is on the plan yourself while you talk.
+A new plan starts from the land: an empty plot. Drag its fences and corners to its size, or say how big it is; the house is built on it as you talk.
 
-```sh
-npm run rust        # the app, in src-tauri/target/release/bundle/macos/
-npm run rust:dev    # the app, started from here
-```
-
-It needs [Rust](https://rustup.rs) 1.94 or newer beside Node.js, and macOS 14.5 or newer.
-
-- **It starts from the land.** A new plan is an empty plot. Drag its fences and corners to its size, or say how big it is; the house is built on it as you talk.
-- **Drag what is there:** walls by their grid lines, doors, windows, furniture, the gate, trees and other garden things, and the house by the handle at its corner. Paths find their own way from the gate to the door, so they follow. Dragging is for the 2D plan, and adds nothing new: for that, say it.
+- **Drag what is there** in the 2D plan: walls by their grid lines, doors, windows, furniture, the gate, trees and other garden things, and the house by the handle at its corner. Paths find their own way from the gate to the door, so they follow. Dragging adds nothing new: for that, say it.
 - **Together with the AI.** You can drag while it is changing the plan, and both changes are kept. Where the two disagree, what you put by hand stays, and the AI is told. Every drag is one step to undo.
 - **Point and say.** Click a thing, then "make this wider".
 
@@ -57,7 +50,7 @@ Everything goes to [OpenRouter](https://openrouter.ai/privacy), which passes it 
 
 | What | When | To |
 | --- | --- | --- |
-| The microphone's sound | While the button is red and says Listening | Meta's Muse Realtime Voice 1.0, the voice |
+| The microphone's sound | From pressing Talk until you mute it or it disconnects; the wave beside the button shows it | Meta's Muse Realtime Voice 1.0, the voice |
 | The words said and typed, the plan, and what is on screen | After each phrase | OpenAI GPT-6.1 Terra, the builder |
 | Short facts about what was done, for the voice to say | When you stop speaking | Muse |
 
@@ -95,10 +88,10 @@ Short orders such as "undo" and "show me in 3D" are carried out at once, without
 | | |
 | --- | --- |
 | `src/engine` | From words to plan: the transcript, when to act, the builder's loop, the plan and its history, walks. No network, no window |
-| `src/main` | Electron's main process: the key, the network, files |
+| `src-tauri` | The app's process, in Rust with [Tauri](https://tauri.app): the key, the network, files |
 | `src/voice` | The microphone, playing the voice, the session |
-| `src/renderer` | The window |
-| `src-tauri`, `src/window` | The Rust version: its process in Rust, and its window |
+| `src/window` | The window, and moving things by hand |
+| `src/main`, `src/renderer` | The first version of the app, with Electron: see below |
 | `src/demo` | The scripted conversation, and a model that answers from it |
 
 The language, the checker, the drawing and the 3D view are PlanDL's: `@plandl/core`, `@plandl/svg`, `@plandl/3d` and `@plandl/viewer`.
@@ -108,18 +101,19 @@ The language, the checker, the drawing and the 3D view are PlanDL's: `@plandl/co
 ```sh
 npm run check        # types
 npm test             # the engine and the protocols, with simulated models
-npm run build        # then:
-npm run check:app    # the demo in the real window
-npm run check:voice  # recorded speech through the microphone's way to a stand-in for OpenRouter (macOS)
+npm run test:rust    # the app's process
 
-npm run rust:test        # the Rust version's process
-npm run build:drive      # the Rust version, made to be driven by the checks; then:
-npm run check:rust       # the demo in its window
-npm run check:rust-hand  # moving things by hand, also while the plan is being changed
-npm run check:rust-voice # recorded speech, as above
+npm run build:drive  # the app, made to be driven by the checks; then:
+npm run check:demo   # the demo in the real window
+npm run check:hand   # moving things by hand, also while the plan is being changed
+npm run check:voice  # recorded speech through the microphone's way to a stand-in for OpenRouter (macOS)
 ```
 
 None of these needs a key or costs anything. [docs/release.md](docs/release.md) says what a downloadable build and Windows need.
+
+### The Electron version
+
+The app was first made with Electron. That version is still here, with the same engine and voice, an older window and no moving by hand: `npm run electron` starts it, `npm run electron:demo` plays its demo, `npm run electron:package` makes an app in `release/`, and `npm run electron:build` before `npm run electron:check` and `npm run electron:check-voice` tests it.
 
 ## License
 

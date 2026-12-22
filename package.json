@@ -1,7 +1,7 @@
 {
   "name": "skyplandl",
   "productName": "SkyPlanDL",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Talk, and a floor plan is built as you speak",
   "license": "MIT",
@@ -17,22 +17,23 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "start": "npm run build && electron .",
-    "demo": "npm run build && electron . --demo",
+    "start": "npm run build:window && cargo run --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml",
+    "demo": "npm start -- -- --demo",
+    "package": "tauri build --bundles app",
     "check": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\"",
-    "package": "npm run build && node scripts/package.mjs",
-    "check:app": "node scripts/check-app.mjs",
-    "check:voice": "node scripts/check-voice.mjs",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "build:window": "node scripts/build-window.mjs",
-    "rust": "tauri build --bundles app",
-    "rust:dev": "tauri dev",
-    "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml",
     "build:drive": "npm run build:window && cargo build --features drive,tauri/custom-protocol --manifest-path src-tauri/Cargo.toml",
-    "check:rust": "node scripts/check-rust.mjs",
-    "check:rust-hand": "node scripts/check-rust-hand.mjs",
-    "check:rust-voice": "node scripts/check-rust-voice.mjs"
+    "check:demo": "node scripts/check-demo.mjs",
+    "check:hand": "node scripts/check-hand.mjs",
+    "check:voice": "node scripts/check-voice.mjs",
+    "electron:build": "node scripts/electron-build.mjs",
+    "electron": "npm run electron:build && electron .",
+    "electron:demo": "npm run electron:build && electron . --demo",
+    "electron:package": "npm run electron:build && node scripts/electron-package.mjs",
+    "electron:check": "node scripts/electron-check.mjs",
+    "electron:check-voice": "node scripts/electron-check-voice.mjs"
   },
   "dependencies": {
     "@napi-rs/keyring": "^2.1.3"

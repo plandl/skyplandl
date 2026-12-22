@@ -1,4 +1,4 @@
-// Makes an app to double-click, in release/. On a Mac without a Developer ID it is signed for this computer only
+// Makes the Electron version an app to double-click, in release/. On a Mac without a Developer ID it is signed for this computer only
 // ("ad hoc"): it runs here, and macOS refuses it elsewhere until it is signed and notarised (docs/release.md).
 
 import { rmSync } from "node:fs";
@@ -10,7 +10,7 @@ const [path] = await packager({
   out: "release",
   overwrite: true,
   name: "SkyPlanDL",
-  appBundleId: "org.plandl.skyplandl",
+  appBundleId: "org.plandl.skyplandl.electron",
   appCategoryType: "public.app-category.graphics-design",
   icon: "build/icon",
   // The bundles in dist/ hold everything but the module that opens the keychain.

@@ -1,4 +1,4 @@
-// Bundles the app into dist/: the main process, the preload script and the window's page.
+// Bundles the Electron version into dist/: the main process, the preload script and the window's page.
 
 import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { build } from "esbuild";

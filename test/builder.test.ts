@@ -45,8 +45,8 @@ function setup(replies: Reply[]) {
   return { store, transcript, builder, requests, reports, errors, settle, say };
 }
 
-const LIVING: Json = { "plan:Home": { grid: { lines_x: [5000], lines_y: [4000] }, "room:Living": { type: "living", x: [0, 1], y: [0, 1] } } };
-const sofa = (offset: number): Json => ({ "plan:Home": { "room:Living": { sofa: { wall: "left", offset, width: 2200 } } } });
+const LIVING: Json = { "plan:House": { grid: { lines_x: [5000], lines_y: [4000] }, "room:Living": { type: "living", x: [0, 1], y: [0, 1] } } };
+const sofa = (offset: number): Json => ({ "plan:House": { "room:Living": { sofa: { wall: "left", offset, width: 2200 } } } });
 
 test("errors go back to the model, which repairs them in the same step", async () => {
   const { store, requests, reports, settle, say } = setup([[["change_plan", { patch: LIVING }], ["change_plan", { patch: sofa(3000) }]], [["change_plan", { patch: sofa(500) }]]]);
@@ -111,7 +111,7 @@ test("a network problem is told, and the plan and the loop go on", async () => {
 });
 
 test("after a pause, what was asked at length is compared with the plan, and what was forgotten is added", async () => {
-  const { store, requests, reports, settle, say } = setup([[["change_plan", { patch: LIVING }]], [["change_plan", { patch: { "plan:Home": { "room:Living": { sofa: { wall: "top", offset: 500, width: 2000 } } } } }]], []]);
+  const { store, requests, reports, settle, say } = setup([[["change_plan", { patch: LIVING }]], [["change_plan", { patch: { "plan:House": { "room:Living": { sofa: { wall: "top", offset: 500, width: 2000 } } } } }]], []]);
   say("a living room, five and a half metres by four, with a sofa");
   await settle();
   await new Promise((done) => setTimeout(done, 500));
@@ -130,12 +130,12 @@ test("after a pause, what was asked at length is compared with the plan, and wha
 });
 
 test("what is moved by hand while the model writes stays, and the model is told", async () => {
-  const { store, requests, settle, say } = setup([[["change_plan", { patch: LIVING }]], [["change_plan", { patch: sofa(500) }], ["change_plan", { patch: { "plan:Home": { "room:Living": { sofa: { offset: 9000 } } } } }]], [["change_plan", { patch: { "plan:Home": { "room:Living": { label: "Lounge" } } } }]]]);
+  const { store, requests, settle, say } = setup([[["change_plan", { patch: LIVING }]], [["change_plan", { patch: sofa(500) }], ["change_plan", { patch: { "plan:House": { "room:Living": { sofa: { offset: 9000 } } } } }]], [["change_plan", { patch: { "plan:House": { "room:Living": { label: "Lounge" } } } }]]]);
   say("a living room");
   await settle();
   let moved = false;
   store.onChange(() => {
-    const plan = (store.json["plan:Home"] as Json)["room:Living"] as Json;
+    const plan = (store.json["plan:House"] as Json)["room:Living"] as Json;
     if (moved || !plan.sofa) return;
     moved = true;
     queueMicrotask(() => {
@@ -147,7 +147,7 @@ test("what is moved by hand while the model writes stays, and the model is told"
   await settle();
   const again = requests[2]!.messages.map(({ content }) => content ?? "").join("\n");
   assert.match(again, /Meanwhile the person moved things by hand/);
-  assert.deepEqual(((store.json["plan:Home"] as Json).grid as Json).lines_x, [6000]);
+  assert.deepEqual(((store.json["plan:House"] as Json).grid as Json).lines_x, [6000]);
   assert.deepEqual(store.undo(), ["a sofa"]);
   assert.deepEqual(store.undo(), ["wall"]);
   assert.deepEqual(store.undo(), ["a sofa"]);

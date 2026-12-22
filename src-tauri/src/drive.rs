@@ -1,4 +1,4 @@
-//! For the tests (scripts/tauri-drive.mjs), with the feature "drive" only: the app connects to a test on this computer
+//! For the tests (scripts/drive.mjs), with the feature "drive" only: the app connects to a test on this computer
 //! and runs what it is sent in the window, or takes a picture of it. WebKit has no debugging port for this.
 
 use std::sync::Mutex;

@@ -1,18 +1,18 @@
-// The Rust version: runs the demo in its window, from the first room to the last undo, and checks what it shows: the plan
+// The Electron version: runs the built app's demo in its window, from the first room to the last undo, and checks what it shows: the plan
 // growing, 3D, a walk that goes on while the plan changes, and that nothing went wrong on the way.
 
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { launch, sleep } from "./tauri-drive.mjs";
+import { launch, sleep } from "./electron-drive.mjs";
 
 const folder = process.argv.find((argument) => argument.startsWith("--pictures="))?.split("=")[1];
 if (folder) mkdirSync(folder, { recursive: true });
-const app = await launch(["--demo=1.6"]);
+const app = await launch(["--demo=1.6"], { app: process.env.SKYPLANDL_APP });
 const picture = async (name) => { if (folder) writeFileSync(`${folder}/${name}.png`, await app.picture()); };
-const rooms = "skyplandl.rooms().length";
+const rooms = "skyplandl.store.plan?.rooms.length";
 try {
   await app.until(`${rooms} === 1`);
-  assert.equal(await app.evaluate("document.documentElement.dataset.stage"), 'plan');
+  assert.equal(await app.evaluate("document.getElementById('empty').hidden"), true);
   await app.until(`${rooms} === 3`);
   await picture("growing");
   await app.until(`${rooms} === 5 && skyplandl.store.text.includes('chairs')`);
@@ -25,12 +25,12 @@ try {
   await sleep(500);
   await picture("walk");
   await app.until("skyplandl.director.describe() === 'walking in Kitchen'");
-  await app.until("document.documentElement.dataset.demo === 'ended'");
+  await app.until("document.body.dataset.demo === 'ended'");
   const end = await app.evaluate("({ mode: skyplandl.viewer.state().mode, armchair: skyplandl.store.text.includes('armchair'), failed: skyplandl.deeds.filter(({ failed }) => failed), error: document.querySelector('.plandl-view-error')?.textContent })");
   await picture("plan");
   assert.deepEqual(end, { mode: "2d", armchair: false, failed: [] });
-  assert.deepEqual(await app.problems(), []);
-  console.log("The demo runs in the Rust version: a house built in steps, 3D, a walk with a change during it, and an undo.");
+  assert.deepEqual(app.problems, []);
+  console.log("The demo runs in the app: a house built in steps, 3D, a walk with a change during it, and an undo.");
 } finally {
   await app.close();
 }

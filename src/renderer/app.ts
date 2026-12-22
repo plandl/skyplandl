@@ -41,7 +41,7 @@ const remote = new RemoteModel(sky.model);
 let demo: AbortController | undefined;
 const model: ModelClient = { ask: (request, onEvent, signal) => (demo ? simulated : remote).ask(request, onEvent, signal) };
 
-const EMPTY_PLAN = '{"version":"1.0","plan:Home":{"grid":{"lines_x":[8000],"lines_y":[6000]}}}';
+const EMPTY_PLAN = '{"version":"1.0","plan:House":{"grid":{"lines_x":[8000],"lines_y":[6000]}}}';
 const viewer = mountViewer($("plan"), { source: EMPTY_PLAN, storage: "memory", controls: { rotate: false }, alt: "The floor plan" });
 const director = new Director(viewer, {
   onRoom: (name) => {
@@ -167,7 +167,7 @@ function startAgain(): string {
 
 const mayLose = (): boolean => !store.unsaved || !store.text || confirm("The plan has changes that are not saved. Lose them?");
 const fileName = (from: string): string => from.split(/[\\/]/).at(-1)!;
-const planName = (): string => Object.keys(store.json).find((key) => key.startsWith("plan:"))?.slice("plan:".length) ?? "Home";
+const planName = (): string => Object.keys(store.json).find((key) => key.startsWith("plan:"))?.slice("plan:".length) ?? "House";
 
 function trouble(message: string): string {
   problem = message;

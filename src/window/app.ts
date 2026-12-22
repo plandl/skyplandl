@@ -1,4 +1,4 @@
-// The window of the Rust version: the conversation at the side, the plan beside it. It joins the engine (src/engine) to
+// The app's window: the conversation at the side, the plan beside it. It joins the engine (src/engine) to
 // the voice (src/voice), the viewer and the app (tauri.ts).
 
 import { resolveSource } from "@plandl/core";
@@ -205,7 +205,7 @@ function clear(): void {
 
 const fileName = (from: string): string => from.split(/[\\/]/).at(-1)!;
 const titleOf = (from: string): string => fileName(from).replace(/(\.plandl)?\.json$/, "");
-const planName = (): string => Object.keys(store.json).find((key) => key.startsWith("plan:"))?.slice("plan:".length) ?? "Home";
+const planName = (): string => Object.keys(store.json).find((key) => key.startsWith("plan:"))?.slice("plan:".length) ?? "House";
 
 function trouble(message: string): string {
   problem = message;
