@@ -7,15 +7,19 @@ import { changesOf } from "@plandl/core";
 import type { ResolvedPlan } from "@plandl/core";
 import { renderSvg } from "@plandl/svg";
 import type { ViewerHandle } from "@plandl/viewer";
-import { describeChanges, named, roomName } from "../engine/describe.ts";
-import { centreOf, houses, lineAt, moveLine, moveTo, placedIn } from "../engine/hand.ts";
-import type { House, Move, Point } from "../engine/hand.ts";
+import { describeChanges, named, roomName, sizeOf } from "../engine/describe.ts";
+import { centreOf, endsOf, houses, lineAt, moveLine, moveTo, placedIn, read, resizeWindow, spacesIn } from "../engine/hand.ts";
+import type { End, House, Move, Point } from "../engine/hand.ts";
 import { middleOf, moveLand, moveOutdoor, outdoors } from "../engine/hand-plot.ts";
 import type { PlanStore } from "../engine/plan.ts";
 
 /** What is moved, in a form that still finds it once the plan has changed. */
 type Held =
   | { kind: "placed"; house: string; keys: string[] }
+  /** One end of a window, which makes it wider or narrower. */
+  | { kind: "end"; house: string; keys: string[]; end: End }
+  /** Selected, and never moved: a press on it moves the drawing. */
+  | { kind: "room"; house: string; keys: string[] }
   | { kind: "line"; house: string; axis: "x" | "y"; index: number }
   | { kind: "outdoor"; keys: string[] }
   | { kind: "edge"; index: number }
@@ -31,6 +35,8 @@ interface Thing {
   storey?: string;
   /** Where it is taken to be: the point that follows the pointer. */
   at: Point;
+  /** It is hit no further than this from its point, mm: the ends of a small window leave its middle free. */
+  reach?: number;
   /** A handle beside the thing instead of the thing. */
   handle?: Point;
 }
@@ -63,6 +69,8 @@ export interface EditorHost {
   viewer: ViewerHandle;
   /** Something was moved: what, in plain words, and the step it was. */
   moved(what: string, step: number): void;
+  /** What is selected now, in plain words. */
+  selected(name: string | undefined): void;
 }
 
 const NEAR = 6;
@@ -72,6 +80,8 @@ const SVG = "http://www.w3.org/2000/svg";
 
 const metres = (length: number): string => `${(Math.round(length / 10) / 100).toFixed(2)} m`;
 const idOf = (house: House): string => `${house.key} ${house.placement?.name ?? ""}`;
+/** What is selected by a press on it: an end of a window is the window. */
+const whole = (held: Held): Held => (held.kind === "end" ? { kind: "placed", house: held.house, keys: held.keys } : held);
 const same = (a: Held | undefined, b: Held | undefined): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 function inside(outline: readonly Point[], { x, y }: Point): boolean {
@@ -102,6 +112,9 @@ export class Editor {
   private over: Held | undefined;
   private chosen: Held | undefined;
   private drag: Drag | undefined;
+  /** A press the viewer may move the drawing with. Let go of where it was, it selects the room there, or nothing. */
+  private tap: { held: Held | undefined; from: Point } | undefined;
+  private name: string | undefined;
   private waiting = false;
   private things: { plan: ResolvedPlan; all: Thing[] } | undefined;
   private frames = new WeakMap<SVGSVGElement, Point | undefined>();
@@ -140,12 +153,16 @@ export class Editor {
     return this.drag?.started ?? false;
   }
 
-  /** What the person has picked or is holding, for the model. */
+  /** What the person has selected or is holding, for the model: the keys to it, what it is, and how it is now. */
   picked(): string | undefined {
     const held = this.drag?.started ? this.drag.held : this.chosen;
     if (!held || !this.find(held)) return undefined;
-    const pointer = "keys" in held ? `/${held.keys.join("/")}` : held.kind === "line" ? `${held.house.split(" ")[0]} grid, ${held.axis} line ${held.index}` : `the plot's ${held.kind} ${held.index + 1}`;
-    return `${pointer} (${this.nameOf(held)})${this.drag?.started ? ", being moved right now" : ""}`;
+    const { plan, json } = this.host.store;
+    const house = "house" in held && plan ? houses(plan, json).find((one) => idOf(one) === held.house) : undefined;
+    const pointer = "keys" in held ? `/${held.keys.join("/")}` : held.kind === "line" ? `/${house?.key}/grid ${held.axis} line ${held.index}` : `/plot ${held.kind} ${held.index + 1}`;
+    const now = held.kind === "line" ? `, at ${house && lineAt(house.plan, held)} mm` : held.kind === "room" || !("keys" in held) ? "" : `, now ${JSON.stringify(read(json, held.keys))}`;
+    const size = held.kind === "room" && sizeOf(plan, held.keys.at(-1)!.replace(/^\w+:/, ""));
+    return `${pointer} (${this.nameOf(held)}${size ? `, ${size}` : ""})${now}${this.drag?.started ? `, being ${held.kind === "end" ? "resized" : "moved"} right now` : ""}`;
   }
 
   /** The plan changed under it, by the model or by undo. */
@@ -229,23 +246,40 @@ export class Editor {
     if (this.things?.plan === plan) return this.things.all;
     const json = this.drag?.move?.json ?? this.host.store.json;
     const all: Thing[] = [];
+    const rooms: Thing[] = [];
     // The first that is hit is taken: the small before the large, and what lies in a wall before the wall.
     for (const house of houses(plan, json)) {
       const id = idOf(house);
       const placed = placedIn(house, json);
+      const ways: Thing[] = [];
       for (const one of placed.filter(({ kind }) => kind === "opening")) {
         const { start, end, faces } = one.item as Extract<typeof one.item, { start: Point }>;
         const upright = Math.abs(start.x - end.x) < 1;
         const half = Math.max(faces.inside, faces.outside, 60);
         const [dx, dy] = upright ? [half, 0] : [0, half];
         const corners = [{ x: start.x - dx, y: start.y - dy }, { x: end.x - dx, y: end.y - dy }, { x: end.x + dx, y: end.y + dy }, { x: start.x + dx, y: start.y + dy }];
-        all.push({ held: { kind: "placed", house: id, keys: one.keys }, shape: corners.map(house.out), at: house.out(centreOf(one.item)), cursor: "grab", ...(one.item.storey ? { storey: one.item.storey } : {}) });
+        const storey = one.item.storey ? { storey: one.item.storey } : {};
+        if (one.item.type === "WINDOW") {
+          const ends = endsOf(one.item as Extract<typeof one.item, { start: Point }>);
+          for (const end of ["low", "high"] as const) {
+            const point = house.out(ends[end]);
+            const across = Math.abs(house.out(ends.low).x - house.out(ends.high).x) > 1;
+            ways.push({ held: { kind: "end", house: id, keys: one.keys, end }, shape: [point], at: point, cursor: across ? "ew-resize" : "ns-resize", reach: one.item.width / 4, ...storey });
+          }
+        }
+        all.push({ held: { kind: "placed", house: id, keys: one.keys }, shape: corners.map(house.out), at: house.out(centreOf(one.item)), cursor: "grab", ...storey });
       }
+      all.unshift(...ways);
       const pieces = placed.filter(({ kind }) => kind === "furniture").map((one): Thing => {
         const { footprint } = one.item as Extract<typeof one.item, { footprint: Point[] }>;
         return { held: { kind: "placed", house: id, keys: one.keys }, shape: footprint.map(house.out), at: house.out(centreOf(one.item)), cursor: "grab", ...(one.item.storey ? { storey: one.item.storey } : {}) };
       });
       all.push(...pieces.sort((a, b) => size(a.shape) - size(b.shape)));
+      rooms.push(...spacesIn(house, json).map(({ keys, room }): Thing => {
+        const { minX, maxX, minY, maxY } = room.bounds;
+        const shape = [{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }].map(house.out);
+        return { held: { kind: "room", house: id, keys }, shape, at: house.out({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 }), cursor: "grab", ...(room.storey ? { storey: room.storey } : {}) };
+      }));
       const { grid } = house.plan;
       if (!grid) continue;
       const around = grid.outerBounds ?? { minX: grid.x[0]!, maxX: grid.x.at(-1)!, minY: grid.y[0]!, maxY: grid.y.at(-1)! };
@@ -270,6 +304,8 @@ export class Editor {
       plan.plot.points.forEach((point, index) => all.unshift({ held: { kind: "corner", index }, shape: [point], at: point, cursor: "move" }));
       plan.plot.edges.forEach(({ start, end }, index) => all.push({ held: { kind: "edge", index }, shape: [start, end], at: start, cursor: Math.abs(end.y - start.y) > Math.abs(end.x - start.x) ? "ew-resize" : "ns-resize" }));
     }
+    // Under all that stands in them.
+    all.push(...rooms.sort((a, b) => size(a.shape) - size(b.shape)));
     this.things = { plan, all };
     return all;
   }
@@ -291,7 +327,7 @@ export class Editor {
         const hit = thing.handle
           ? Math.hypot(client.x - this.handleAt(thing, panel).x, client.y - this.handleAt(thing, panel).y) <= HANDLE
           : shape.length === 1
-            ? Math.hypot(point.x - shape[0]!.x, point.y - shape[0]!.y) <= near * 1.6
+            ? Math.hypot(point.x - shape[0]!.x, point.y - shape[0]!.y) <= Math.min(near * 1.6, thing.reach ?? Infinity)
             : shape.length === 2
               ? fromSegment(shape[0]!, shape[1]!, point) <= near
               : thing.round
@@ -320,8 +356,8 @@ export class Editor {
     if (!(event.target as Element).closest(".plandl-drawing")) return;
     const client = { x: event.clientX, y: event.clientY };
     const found = this.under(client);
-    if (!found) {
-      this.chosen = undefined;
+    if (!found || found.thing.held.kind === "room") {
+      this.tap = { held: found?.thing.held, from: client };
       return;
     }
     // Not the viewer's to move the drawing with.
@@ -358,7 +394,7 @@ export class Editor {
     if (!drag.started && Math.hypot(client.x - drag.from.x, client.y - drag.from.y) < START) return;
     if (!drag.started) {
       drag.started = true;
-      this.chosen = drag.held;
+      this.chosen = whole(drag.held);
       this.box.dataset.holding = "";
     }
     if (this.waiting) return;
@@ -370,13 +406,18 @@ export class Editor {
   }
 
   private letGo(event: PointerEvent): void {
-    const { drag } = this;
+    const { drag, tap } = this;
+    this.tap = undefined;
+    if (!drag && tap && Math.hypot(event.clientX - tap.from.x, event.clientY - tap.from.y) < START) {
+      this.chosen = tap.held;
+      this.draw();
+    }
     if (!drag || event.pointerId !== drag.pointer) return;
     event.stopPropagation();
     if (!drag.started) {
-      // A press alone picks it, for "make this wider".
+      // A press alone selects it, for "make this wider".
       this.drag = undefined;
-      this.chosen = drag.held;
+      this.chosen = whole(drag.held);
       this.draw();
       return;
     }
@@ -396,7 +437,8 @@ export class Editor {
     this.draw();
   }
 
-  private hover(thing: Thing | undefined): void {
+  private hover(under: Thing | undefined): void {
+    const thing = under?.held.kind === "room" ? undefined : under;
     this.over = thing?.held;
     if (thing) this.box.dataset.over = thing.cursor;
     else delete this.box.dataset.over;
@@ -425,10 +467,12 @@ export class Editor {
   }
 
   private moved(plan: ResolvedPlan, json: PlanStore["json"], held: Held, target: Point): Move | undefined {
-    if (held.kind === "placed" || held.kind === "line") {
+    if (held.kind === "room") return undefined;
+    if (held.kind === "placed" || held.kind === "line" || held.kind === "end") {
       const house = houses(plan, json).find((one) => idOf(one) === held.house);
       if (!house) return undefined;
       const point = house.in(target);
+      if (held.kind === "end") return resizeWindow(house, json, held.keys, held.end, point);
       return held.kind === "placed" ? moveTo(house, json, held.keys, point) : moveLine(house, json, held, point[held.axis]);
     }
     if (held.kind === "outdoor") return moveOutdoor(plan, json, held.keys, target);
@@ -455,13 +499,26 @@ export class Editor {
   private nameOf(held: Held): string {
     const { json } = this.host.store;
     if (held.kind === "corner" || held.kind === "edge") return held.kind === "corner" ? "a corner of the land" : "a fence of the land";
-    if (held.kind === "line") return "a wall's grid line";
+    if (held.kind === "line") return this.wallName(held);
     if (held.keys.at(-1)!.startsWith("building:")) return `the ${held.keys.at(-1)!.slice("building:".length).toLowerCase()}`;
     return `the ${named(json, held.keys)}${roomName(json, held.keys)}`;
   }
 
+  /** A wall by the rooms it stands between. */
+  private wallName({ house: id, axis, index }: Extract<Held, { kind: "line" }>): string {
+    const { plan, json } = this.host.store;
+    const house = plan && houses(plan, json).find((one) => idOf(one) === id);
+    const at = house && lineAt(house.plan, { kind: "line", axis, index });
+    if (!house || at === undefined) return "a wall";
+    const [low, high] = axis === "x" ? (["minX", "maxX"] as const) : (["minY", "maxY"] as const);
+    const beside = (side: typeof low | typeof high): string[] => spacesIn(house, json).filter(({ room }) => Math.abs(room.bounds[side] - at) < 1).map(({ keys }) => named(json, keys));
+    const names = [beside(high), beside(low)].filter((side) => side.length > 0).map((side) => `the ${[...new Set(side)].slice(0, 3).join(", ")}`);
+    return names.length === 2 ? `the wall between ${names.join(" and ")}` : names.length === 1 ? `the outer wall of ${names[0]}` : "a wall";
+  }
+
   private told(held: Held, move: Move): string {
     const { json, plan } = this.host.store;
+    if (held.kind === "end") return `made ${this.nameOf(held)} ${((read(move.json, held.keys) as { width: number }).width / 1000).toFixed(2).replace(/0$/, "")} metres wide`;
     if (held.kind === "corner" || held.kind === "edge") {
       const { minX, maxX, minY, maxY } = move.plan.plot!.bounds;
       return `made the land ${(maxX - minX) / 1000} by ${(maxY - minY) / 1000} metres`;
@@ -480,7 +537,8 @@ export class Editor {
       const { minX, maxX, minY, maxY } = plan.plot!.bounds;
       return `${metres(maxX - minX)} × ${metres(maxY - minY)}`;
     }
-    if (held.kind === "outdoor") return "";
+    if (held.kind === "outdoor" || held.kind === "room") return "";
+    if (held.kind === "end") return metres((read(json, held.keys) as { width: number }).width);
     const house = houses(plan, json).find((one) => idOf(one) === held.house);
     if (!house) return "";
     if (held.kind === "line") {
@@ -511,7 +569,7 @@ export class Editor {
       if (!thing || !panel) return;
       const points = thing.shape.map((point) => panel.out(point)).map(({ x, y }) => ({ x: x - box.left, y: y - box.top }));
       const list = points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-      if (points.length === 1) marks.push(`<circle class="${look} knob" cx="${points[0]!.x.toFixed(1)}" cy="${points[0]!.y.toFixed(1)}" r="6"/>`);
+      if (points.length === 1) marks.push(`<circle class="${look} knob" cx="${points[0]!.x.toFixed(1)}" cy="${points[0]!.y.toFixed(1)}" r="${thing.reach === undefined ? 6 : Math.max(2.5, Math.min(5, thing.reach * panel.scale)).toFixed(1)}"/>`);
       else if (points.length === 2) marks.push(`<polyline class="${look} line" points="${list}"/>`);
       else if (thing.round) {
         const at = panel.out(thing.at);
@@ -522,9 +580,18 @@ export class Editor {
         place = { x: this.drag!.now.x - box.left, y: this.drag!.now.y - box.top };
       }
     };
-    if (this.chosen && !held) mark(this.chosen, "chosen");
-    if (held) mark(held, "held");
-    else if (this.over && !same(this.over, this.chosen)) mark(this.over, "over");
+    const [chosen, over] = [this.chosen, this.over && whole(this.over)];
+    if (chosen && !held) mark(chosen, "chosen");
+    if (held) {
+      if (held.kind === "end") mark(whole(held), "chosen");
+      mark(held, "held");
+    } else if (over && !same(over, chosen)) mark(over, "over");
+    // The ends a window is made wider by, on the one that is selected or under the pointer.
+    if (!held) {
+      for (const thing of this.all()) {
+        if (thing.held.kind === "end" && (same(whole(thing.held), chosen) || same(whole(thing.held), over))) mark(thing.held, same(thing.held, this.over) ? "end on" : "end");
+      }
+    }
     // The handles a house is moved by, while the pointer is about the drawing or it is being moved.
     if (panels[0] && !this.walkArmed) {
       for (const thing of this.all()) {
@@ -532,6 +599,11 @@ export class Editor {
         const { x, y } = this.handleAt(thing, panels[0]);
         marks.push(`<g class="grip${same(thing.held, this.over) || same(thing.held, held) ? " on" : ""}" transform="translate(${(x - box.left).toFixed(1)} ${(y - box.top).toFixed(1)})"><circle r="${HANDLE - 2}"/><path d="M0-6V6M-6 0H6M-2-4 0-6 2-4M-2 4 0 6 2 4M-4-2-6 0-4 2M4-2 6 0 4 2"/></g>`);
       }
+    }
+    const name = held ? this.nameOf(held) : chosen && this.find(chosen) ? this.nameOf(chosen) : undefined;
+    if (name !== this.name) {
+      this.name = name;
+      this.host.selected(name);
     }
     const markup = marks.join("");
     if (markup !== this.shown) {

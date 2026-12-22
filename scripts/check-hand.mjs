@@ -34,7 +34,7 @@ try {
     await app.evaluate(`(hand.event('pointerup', ${x + px}, ${y + py}, 0), true)`);
     await sleep(60);
   };
-  const keys = (end) => `one.held.keys?.at(-1) === '${end}'`;
+  const keys = (end) => `one.held.kind !== 'end' && one.held.keys?.at(-1) === '${end}'`;
 
   await picture("plot");
   assert.equal(await app.evaluate("skyplandl.store.unsaved"), false);
@@ -61,6 +61,27 @@ try {
   assert.equal((await json("plan:House door:Living-Kitchen")).wall, "Kitchen.left");
   await drag(keys("window"), 600, 0);
   assert.equal((await json("plan:House room:Living window")).offset, 2100);
+
+  // An end of the window makes it wider, and a press alone selects: the window, a room, a wall, or nothing.
+  const end = (which) => `one.held.kind === 'end' && one.held.end === '${which}'`;
+  await drag(end("low"), -500, 0, () => picture("window"));
+  assert.deepEqual([(await json("plan:House room:Living window")).offset, (await json("plan:House room:Living window")).width], [1600, 2500]);
+  const chip = "document.getElementById('selected').hidden ? '' : document.getElementById('selected-name').textContent";
+  const press = async ({ x, y }) => { await app.evaluate(`(hand.event('pointermove', ${x}, ${y}, 0), hand.event('pointerdown', ${x}, ${y}, 1), hand.event('pointerup', ${x}, ${y}, 0), true)`); await sleep(40); };
+  assert.equal(await app.evaluate(chip), "Window in the living room", "what was resized is selected");
+  await press(await find(end("high")));
+  assert.match(await app.evaluate("skyplandl.editor.picked()"), /^\/plan:House\/room:Living\/window \(the window in the living room\), now \{.*"width":2500/);
+  await picture("window-selected");
+  await press(await find("one.held.kind === 'room' && one.held.keys.at(-1) === 'room:Kitchen'"));
+  assert.equal(await app.evaluate(chip), "Kitchen");
+  assert.match(await app.evaluate("skyplandl.editor.picked()"), /^\/plan:House\/room:Kitchen \(the kitchen, 2\.9 by 3\.9 metres\)$/);
+  await picture("room-selected");
+  await press(await find("one.held.kind === 'line' && one.held.axis === 'x' && one.held.index === 1"));
+  assert.equal(await app.evaluate(chip), "Wall between the living room and the kitchen");
+  await app.evaluate("(document.getElementById('unselect').click(), true)");
+  assert.equal(await app.evaluate(chip), "");
+  assert.equal(await app.evaluate("skyplandl.editor.picked()"), undefined);
+
   await drag(keys("tree:1"), 1000, -1000);
   assert.deepEqual((await json("plot:Plot tree:1")).at, [4000, 19000]);
   await drag(keys("building:House"), 2000, 1000);
@@ -100,7 +121,7 @@ try {
   await app.until("document.querySelectorAll('.grip').length === 1");
 
   const said = await app.evaluate("skyplandl.deeds.map(({ text }) => text)");
-  assert.equal(said.length, 9);
+  assert.equal(said.length, 10);
   for (let steps = 0; steps < 3; steps += 1) await app.evaluate("(document.getElementById('undo').click(), true)");
   assert.deepEqual(await json("plan:House grid lines_x"), [5000, 8000]);
   await app.evaluate("(document.getElementById('undo').click(), document.getElementById('undo').click(), true)");

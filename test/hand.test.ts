@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { changesOf } from "@plandl/core";
 import { CORE_EXAMPLE } from "@plandl/core/spec";
 import { describeChanges } from "../src/engine/describe.ts";
-import { centreOf, houses, moveLine, moveTo, placedIn } from "../src/engine/hand.ts";
+import { centreOf, endsOf, houses, moveLine, moveTo, placedIn, resizeWindow, spacesIn } from "../src/engine/hand.ts";
 import type { House } from "../src/engine/hand.ts";
 import { moveLand, moveOutdoor, outdoors, middleOf } from "../src/engine/hand-plot.ts";
 import { roomsOf } from "../src/engine/house.ts";
@@ -181,6 +181,71 @@ test("a move by hand and a patch written before it go together, and the hand has
   store.seen();
   assert.ok(store.apply({ "room:Living": { sofa: { offset: 100 } } }).ok);
   assert.equal(at(store.json, "plan:House", "room:Living", "sofa").offset, 100);
+});
+
+const window = (store: PlanStore): Json => at(store.json, "plan:House", "room:Living", "window");
+/** Drags an end of the living room's window by so many mm along its wall, as it is drawn. */
+function pull(store: PlanStore, end: "low" | "high", by: number) {
+  const one = house(store);
+  const { keys, item } = placed(store, "window");
+  const from = endsOf(item as Parameters<typeof endsOf>[0])[end];
+  return resizeWindow(one, store.json, keys, end, { x: from.x + by, y: from.y - 700 });
+}
+
+test("a window is made wider and narrower by its ends, and the other end stays", () => {
+  const store = onPlot();
+  const after = (end: "low" | "high", by: number): Json => at(pull(store, end, by)!.json, "plan:House", "room:Living", "window");
+  assert.deepEqual(after("high", 520), { wall: "bottom", offset: 1500, width: 2500 });
+  assert.deepEqual(after("low", 520), { wall: "bottom", offset: 2000, width: 1500 });
+  assert.deepEqual(after("low", -520), { wall: "bottom", offset: 1000, width: 2500 });
+  assert.equal(after("high", -9000).width, 300, "no narrower than this");
+  const { offset, width } = after("high", 1350);
+  assert.equal((offset as number) + (width as number), 4800, "the usual distance from the corner");
+  assert.ok(((after("high", 9000).offset as number) + (after("high", 9000).width as number)) <= 4900, "no further than its wall");
+  assert.equal(pull(store, "high", 10), undefined);
+});
+
+test("a window stops at the next one, and keeps the door set into it", () => {
+  const store = onPlot();
+  assert.deepEqual(store.apply({ "room:Living": { window: { offset: 300, width: 1200 }, "window:2": { wall: "bottom", offset: 2500, width: 1200 } } }).errors, []);
+  const wide = at(pull(store, "high", 2000)!.json, "plan:House", "room:Living", "window");
+  assert.equal(wide.offset, 300);
+  assert.ok((wide.width as number) > 1200 && (wide.width as number) <= 2200, String(wide.width));
+  const glazed = onPlot();
+  assert.deepEqual(glazed.apply({ "room:Living": { window: { tall: true }, door: { wall: "bottom", offset: 2000, width: 900, glass: true } } }).errors, []);
+  assert.ok((at(pull(glazed, "high", -3000)!.json, "plan:House", "room:Living", "window").width as number) >= 1400);
+  assert.equal(at(pull(glazed, "high", -3000)!.json, "plan:House", "room:Living", "door").offset, 2000);
+});
+
+test("a window of a turned and mirrored house is resized at the end that is held", () => {
+  for (const [rotate, mirror] of [[90, false], [180, true], [270, true]] as const) {
+    const store = onPlot();
+    assert.deepEqual(store.apply({ "building:House": { rotate, mirror } }).errors, []);
+    const one = house(store);
+    const { keys, item } = placed(store, "window");
+    const ends = endsOf(item as Parameters<typeof endsOf>[0]);
+    const drawn = one.out({ x: ends.high.x + 500, y: ends.high.y });
+    const move = resizeWindow(one, store.json, keys, "high", one.in(drawn))!;
+    assert.deepEqual(at(move.json, "plan:House", "room:Living", "window"), { wall: "bottom", offset: 1500, width: 2500 });
+  }
+});
+
+test("a patch written before a window was resized does not take its new width back", () => {
+  const store = onPlot();
+  store.beginStep("curtains");
+  store.seen();
+  store.move(pull(store, "high", 500)!, "window");
+  const result = store.apply({ "room:Living": { window: { wall: "bottom", offset: 1500, width: 2000, curtains: true } } });
+  assert.deepEqual(window(store), { wall: "bottom", offset: 1500, width: 2500, curtains: true });
+  assert.deepEqual(result.kept, ["/plan:House/room:Living/window"]);
+  store.seen();
+  store.apply({ "room:Living": { window: { width: 1800 } } });
+  assert.equal(window(store).width, 1800, "later words may");
+  store.endStep();
+});
+
+test("each room is found by its keys, on its storey too", () => {
+  assert.deepEqual(spacesIn(house(onPlot()), onPlot().json).map(({ keys }) => keys.join("/")), ["plan:House/room:Living", "plan:House/room:Kitchen"]);
 });
 
 test("a plan without a plot is moved in the same way", () => {

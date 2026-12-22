@@ -70,9 +70,9 @@ You can also type instead of talking, in the box beside the microphone.
 
 A new plan starts from the land: an empty plot. Drag its fences and corners to its size, or say how big it is; the house is built on it as you talk.
 
-- **Drag what is there** in the 2D plan: walls by their grid lines, doors, windows, furniture, the gate, trees and other garden things, and the house by the handle at its corner. Paths find their own way from the gate to the door, so they follow. Dragging adds nothing new: for that, say it.
+- **Drag what is there** in the 2D plan: walls by their grid lines, doors, windows, furniture, the gate, trees and other garden things, and the house by the handle at its corner. Drag either end of a window to make it wider or narrower. Paths find their own way from the gate to the door, so they follow. Dragging adds nothing new: for that, say it.
 - **Together with the AI.** You can drag while it is changing the plan, and both changes are kept. Where the two disagree, what you put by hand stays, and the AI is told. Every drag is one step to undo.
-- **Point and say.** Click a thing, then "make this wider".
+- **Point and say.** Click a window, a piece of furniture, a wall or a room: it is named above the text box, and the AI knows it is selected. Then say "make this wider", "remove it" or "put a table in here". Esc, or a click beside the plan, selects nothing.
 
 ## What is sent, and where
 
