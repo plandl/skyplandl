@@ -57,6 +57,8 @@ const costs = { voice: 0, builder: 0 };
 let path: string | undefined;
 let problem: string | undefined;
 /** What was done, shown among what was said. */
+/** The model's last calls, for a look at what it does. They stay in the window's memory. */
+const calls: { at: number; name: string; args: string; result: string }[] = [];
 const deeds: { at: number; text: string; failed: boolean }[] = [];
 
 const voice = new VoiceSession(sky.live, {
@@ -92,7 +94,11 @@ const builder = new Builder(store, transcript, model, {
   onState: () => showState(),
   onReport: report,
   onCost: (dollars) => { costs.builder += dollars; showCost(); },
-  onError: (message) => { problem = message; showState(); }
+  onError: (message) => { problem = message; showState(); },
+  onCall: (call, result) => {
+    calls.push({ at: performance.now(), name: call.name, args: call.args, result });
+    if (calls.length > 200) calls.shift();
+  }
 });
 
 // The plan is drawn before the next frame, which is when it is seen.
@@ -350,7 +356,7 @@ sky.onOpenFile((file) => { if (mayLose()) opened(file); });
 setInterval(() => { $<HTMLButtonElement>("stop").disabled = !builder.busy && !director.walking; }, 500);
 
 document.body.dataset.platform = sky.platform;
-window.skyplandl = { store, transcript, latency, viewer, director, builder, voice, deeds };
+window.skyplandl = { calls, store, transcript, latency, viewer, director, builder, voice, deeds };
 showDocument();
 showState();
 if (sky.demo) void startDemo(sky.demoSpeed).then(() => { document.body.dataset.demo = "ended"; });

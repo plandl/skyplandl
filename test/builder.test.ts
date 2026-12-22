@@ -82,7 +82,7 @@ test("the model sees the plan, what was done and only the new words as new", asy
   const [system, user] = requests[1]!.messages;
   assert.equal(system!.content, requests[0]!.messages[0]!.content, "the cached part never changes");
   assert.match(user!.content!, /"room:Living"/);
-  assert.match(user!.content!, /"a living room" -> added living room/);
+  assert.match(user!.content!, /\[step 1\] "a living room" -> added living room/);
   assert.match(user!.content!, /NEW WORDS\n"lovely"$/);
 });
 

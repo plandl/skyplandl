@@ -44,7 +44,8 @@ const state = `({
 })`;
 try {
   await app.evaluate("document.getElementById('begin').click()");
-  await app.until("document.body.dataset.voice === 'listening'", 20_000);
+  // Long enough to answer macOS, which may ask whether this build may use the key.
+  await app.until("['listening', 'off'].includes(document.body.dataset.voice) && document.getElementById('status').textContent !== 'The microphone is off'", 90_000);
   const start = Date.now();
   let shots = 0;
   while (Date.now() - start < 150_000) {

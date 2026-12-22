@@ -1,14 +1,16 @@
 // The voice: one GPT-Live session over OpenRouter's realtime WebSocket. GPT-Live hears and speaks at the same time;
 // it has no tools, and hands requests to the app ("delegation"), which answers with what to say.
 
+import WebSocket from "ws";
 import type { HistoryLine, LiveCommand, LiveEvent } from "../shared/api.ts";
 import { REALTIME_PATH, SAMPLE_RATE, VOICE_MODEL } from "../shared/providers.ts";
+import { OFFLINE, requestProblem } from "./errors.ts";
 
 /** The part of a WebSocket used here, so that a test can stand in for it. */
 export interface Socket {
   send(data: string): void;
   close(code?: number): void;
-  addEventListener(type: "open" | "message" | "close" | "error", listener: (event: { data?: unknown; code?: number; reason?: string }) => void): void;
+  addEventListener(type: "open" | "message" | "close" | "refused" | "error", listener: (event: { data?: unknown; code?: number; reason?: string }) => void): void;
 }
 
 export const VOICE_INSTRUCTIONS = `You are the voice of SkyPlanDL (say "Sky Plandel"), an app that draws a floor plan while a person describes it.
@@ -87,10 +89,11 @@ export class LiveSession {
     socket.addEventListener("message", ({ data }) => this.read(String(data)));
     socket.addEventListener("close", ({ code, reason }) => {
       const why = reason || (code === 1012 ? "server_restart" : "");
-      const problem = PROBLEMS[why] ?? (this.started ? "" : "The voice could not connect. Check the OpenRouter key, its credit (about $1) and that it may use realtime models.");
+      const problem = PROBLEMS[why] ?? (this.started ? "" : "The voice was disconnected before it began.");
       this.end(problem || (code !== undefined && code >= 1008 ? "The voice was disconnected." : ""), this.started && (AGAIN.test(why) || code === 1012));
     });
-    socket.addEventListener("error", () => {});
+    socket.addEventListener("refused", ({ code, reason }) => this.end(requestProblem(code ?? 0, reason), false));
+    socket.addEventListener("error", () => { if (!this.started) this.end(OFFLINE, false); });
   }
 
   private id(): string {
@@ -184,7 +187,37 @@ export class LiveSession {
 }
 
 export function connectVoice(key: string, server: string): Socket {
-  // Node's own WebSocket takes headers, which a browser's does not.
-  const Connect = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => Socket;
-  return new Connect(`${server.replace(/^http/, "ws")}${REALTIME_PATH}?model=${encodeURIComponent(VOICE_MODEL)}`, { headers: { Authorization: `Bearer ${key}` } });
+  const socket = new WebSocket(`${server.replace(/^http/, "ws")}${REALTIME_PATH}?model=${encodeURIComponent(VOICE_MODEL)}`, {
+    headers: { Authorization: `Bearer ${key}` },
+    handshakeTimeout: 15_000
+  });
+  const tell: Socket = {
+    send: (data) => { if (socket.readyState === WebSocket.OPEN) socket.send(data); },
+    close: (code) => socket.close(code),
+    addEventListener: (type, listener) => {
+      if (type === "open") socket.on("open", () => listener({}));
+      else if (type === "message") socket.on("message", (data) => listener({ data: String(data) }));
+      else if (type === "close") socket.on("close", (code, reason) => listener({ code, reason: String(reason) }));
+      else if (type === "refused") {
+        // The answer to a connection that is not let in, which says why.
+        socket.on("unexpected-response", (request, response) => {
+          let body = "";
+          response.on("data", (piece) => { body += piece; });
+          response.on("end", () => {
+            listener({ code: response.statusCode ?? 0, reason: messageIn(body) });
+            request.destroy();
+          });
+        });
+      } else socket.on("error", (error) => listener({ reason: error.message }));
+    }
+  };
+  return tell;
+}
+
+function messageIn(body: string): string {
+  try {
+    return String((JSON.parse(body) as { error?: { message?: string } }).error?.message ?? "");
+  } catch {
+    return "";
+  }
 }

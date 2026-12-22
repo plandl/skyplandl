@@ -2,7 +2,7 @@
 // and the limits are set here.
 
 import type { ModelEvent, ModelRequest } from "../shared/model.ts";
-import { BUILDER_EFFORT, BUILDER_MAX_TOKENS, BUILDER_MODEL, BUILDER_TIER } from "../shared/providers.ts";
+import { BUILDER_MAX_TOKENS, BUILDER_MODEL, BUILDER_TIER } from "../shared/providers.ts";
 import { AnswerReader } from "../shared/stream.ts";
 import { OFFLINE, requestProblem } from "./errors.ts";
 
@@ -12,10 +12,11 @@ export interface AskOptions {
   session: string;
   signal: AbortSignal;
   server: string;
+  effort: string;
   fetch?: typeof fetch;
 }
 
-export function requestBody({ messages, tools }: ModelRequest, session: string): Record<string, unknown> {
+export function requestBody({ messages, tools }: ModelRequest, session: string, effort: string): Record<string, unknown> {
   return {
     model: BUILDER_MODEL,
     messages,
@@ -25,18 +26,18 @@ export function requestBody({ messages, tools }: ModelRequest, session: string):
     stream: true,
     max_tokens: BUILDER_MAX_TOKENS,
     service_tier: BUILDER_TIER,
-    reasoning: { effort: BUILDER_EFFORT },
+    reasoning: { effort },
     session_id: session
   };
 }
 
-export async function askModel(request: ModelRequest, onEvent: (event: ModelEvent) => void, { key, session, signal, server, fetch: send = fetch }: AskOptions): Promise<void> {
+export async function askModel(request: ModelRequest, onEvent: (event: ModelEvent) => void, { key, session, signal, server, effort, fetch: send = fetch }: AskOptions): Promise<void> {
   let response: Response;
   try {
     response = await send(`${server}/api/v1/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, "X-Title": "SkyPlanDL" },
-      body: JSON.stringify(requestBody(request, session)),
+      body: JSON.stringify(requestBody(request, session, effort)),
       signal
     });
   } catch (error) {

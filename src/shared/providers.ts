@@ -11,7 +11,7 @@ export const VOICE_DOLLARS_PER_MINUTE = 0.05;
 export const BUILDER_MODEL = "openai/gpt-6.1-terra";
 /** "fast" costs twice as much a token and answers sooner. */
 export const BUILDER_TIER = "fast";
-export const BUILDER_EFFORT = "low";
+export const BUILDER_EFFORT = "none";
 export const BUILDER_MAX_TOKENS = 6000;
 
 export const SAMPLE_RATE = 24_000;
