@@ -9,7 +9,7 @@ edition = "2024"
 rust-version = "1.94"
 
 [features]
-# Lets a test on this computer look into the window and press its buttons (scripts/tauri-drive.mjs). Never in a release.
+# Lets a test on this computer look into the window and press its buttons (scripts/drive.mjs). Never in a release.
 drive = ["dep:block2"]
 
 [build-dependencies]

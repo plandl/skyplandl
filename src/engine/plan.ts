@@ -36,7 +36,7 @@ interface HistoryEntry {
   before: Version | undefined;
 }
 
-const EMPTY: Json = { version: "1.0", "plan:Home": {} };
+const EMPTY: Json = { version: "1.0", "plan:House": {} };
 
 /** How many steps back can be undone. */
 const HISTORY_LIMIT = 200;

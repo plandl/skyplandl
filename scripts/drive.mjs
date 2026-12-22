@@ -1,99 +1,79 @@
-// Runs the built app and talks to its window over Chromium's debugging port: for check-app.mjs and for the pictures.
+// Runs the app, built with the feature "drive", and talks to its window. The app connects here (src-tauri/src/drive.rs), since WebKit has no debugging port.
+//   npm run build:drive
 
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import electron from "electron";
+import { WebSocketServer } from "ws";
 
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const APP = "src-tauri/target/debug/skyplandl";
 
-const freePort = () =>
-  new Promise((done) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => done(port));
-    });
-  });
-
-export async function launch(flags = [], { app = undefined } = {}) {
-  const port = await freePort();
-  const data = mkdtempSync(join(tmpdir(), "skyplandl-"));
-  const child = spawn(app ?? electron, [...(app ? [] : ["."]), `--remote-debugging-port=${port}`, `--user-data-dir=${data}`, ...flags], { stdio: ["ignore", "pipe", "pipe"] });
+export async function launch(flags = [], { app = process.env.SKYPLANDL_APP ?? APP, data = undefined } = {}) {
+  const folder = data ?? mkdtempSync(join(tmpdir(), "skyplandl-"));
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await new Promise((done) => server.once("listening", done));
+  const connected = new Promise((done) => server.once("connection", done));
+  const child = spawn(app, flags, { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, SKYPLANDL_DRIVE: String(server.address().port), SKYPLANDL_DATA: folder } });
   // A script that fails must not leave the app open, listening and costing.
   process.once("exit", () => child.kill());
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (piece) => { output += piece; });
+  const gone = new Promise((done) => child.once("exit", done));
+  const socket = await Promise.race([connected, gone.then(() => undefined), sleep(15_000)]);
+  if (!socket) throw new Error(`The app did not start.\n${output}`);
 
-  let page;
-  for (let tries = 0; !page && tries < 100; tries += 1) {
-    await sleep(100);
-    const pages = await fetch(`http://127.0.0.1:${port}/json`).then((response) => response.json(), () => []);
-    page = pages.find((one) => one.type === "page" && one.url.startsWith("skyplandl:"));
-  }
-  if (!page) throw new Error(`The app did not start.\n${output}`);
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail; });
   const waiting = new Map();
-  const problems = [];
   let count = 0;
-  socket.onmessage = ({ data: text }) => {
-    const message = JSON.parse(text);
-    if (message.id) {
-      const { done, fail } = waiting.get(message.id);
-      waiting.delete(message.id);
-      if (message.error) fail(new Error(message.error.message));
-      else done(message.result);
-    } else if (message.method === "Runtime.exceptionThrown") problems.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
-    else if (message.method === "Log.entryAdded" && message.params.entry.level === "error") problems.push(message.params.entry.text);
-  };
-  const call = (method, params = {}) =>
+  socket.on("message", (text) => {
+    const { id, answer } = JSON.parse(String(text));
+    waiting.get(id)?.(answer);
+    waiting.delete(id);
+  });
+  const ask = (message) =>
     new Promise((done, fail) => {
       count += 1;
-      waiting.set(count, { done, fail });
-      socket.send(JSON.stringify({ id: count, method, params }));
+      waiting.set(count, done);
+      void gone.then(() => fail(new Error(`The app ended.\n${output}`)));
+      socket.send(JSON.stringify({ id: count, ...message }));
     });
-  await call("Runtime.enable");
-  await call("Log.enable");
-  await call("Page.enable");
-
+  /** The value of an expression; it may not be a promise. */
   const evaluate = async (expression) => {
-    const { result, exceptionDetails } = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    return result.value;
+    const js = `(() => { try { return JSON.stringify({ value: (${expression}) }); } catch (error) { return JSON.stringify({ error: String(error) }); } })()`;
+    const answer = await ask({ js });
+    if (answer === "") throw new Error(`No answer to ${expression}`);
+    const { value, error } = JSON.parse(JSON.parse(answer));
+    if (error) throw new Error(`${error}\n  in ${expression.slice(0, 200)}`);
+    return value;
   };
   const until = async (expression, limit = 30_000) => {
     const end = Date.now() + limit;
+    let last;
     while (Date.now() < end) {
-      const value = await evaluate(expression);
+      const value = await evaluate(expression).catch((error) => { last = error; });
       if (value) return value;
       await sleep(50);
     }
-    throw new Error(`Waited ${limit} ms for ${expression}\nStatus: ${await evaluate("document.getElementById('status').textContent")}\n${problems.join("\n")}\n${output}`);
+    throw new Error(`Waited ${limit} ms for ${expression}\n${last ?? ""}\nStatus: ${await evaluate("document.getElementById('status')?.textContent ?? document.location.href").catch(String)}\n${output}`);
   };
-  await until("window.skyplandl !== undefined");
+  await until("document.readyState === 'complete'", 10_000);
+  await evaluate("(window.problems = [], addEventListener('error', ({ message }) => { if (!message.startsWith('ResizeObserver loop')) problems.push(message); }), addEventListener('unhandledrejection', (event) => problems.push(String(event.reason))), true)");
+  await until("window.skyplandl !== undefined", 10_000);
   return {
-    call,
+    pid: child.pid,
     evaluate,
-    problems,
-    get output() { return output; },
     until,
-    async picture() {
-      return Buffer.from((await call("Page.captureScreenshot", { format: "png" })).data, "base64");
-    },
+    problems: () => evaluate("window.problems"),
+    get output() { return output; },
+    picture: async () => Buffer.from(await ask({}), "base64"),
     async close() {
-      // The plan of a test is not worth asking about: no question about unsaved changes.
-      await evaluate("sky.setDocument('', false)").catch(() => {});
+      // The app ends when the test is gone.
       socket.close();
-      const gone = new Promise((done) => child.once("exit", done));
-      child.kill();
+      server.close();
       await Promise.race([gone, sleep(2000)]);
-      // Only the app started here, should it still be open.
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-      rmSync(data, { recursive: true, force: true, maxRetries: 5 });
+      if (!data) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
     }
   };
 }
-
-export { sleep };

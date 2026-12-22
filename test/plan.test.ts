@@ -5,7 +5,7 @@ import { describeChanges, spoken } from "../src/engine/describe.ts";
 import { PlanStore } from "../src/engine/plan.ts";
 import type { Json } from "../src/engine/plan.ts";
 
-const home = (plan: Json): Json => ({ "plan:Home": plan });
+const home = (plan: Json): Json => ({ "plan:House": plan });
 const LIVING = { grid: { lines_x: [5000], lines_y: [4000] }, "room:Living": { type: "living", x: [0, 1], y: [0, 1] } };
 
 function living(): PlanStore {
@@ -29,9 +29,9 @@ test("a piece that does not fit is left out, and the rest of the patch is drawn"
   const store = living();
   const result = store.apply(home({ grid: { lines_x: [5000, 8000] }, "room:Office": { type: "office", x: [1, 2], y: [0, 1], desk: { wall: "right", offset: 3500, width: 1400 }, window: { wall: "right", offset: 500, width: 1000 } } }));
   assert.equal(result.ok, true);
-  assert.deepEqual(result.leftOut, ["/plan:Home/room:Office/desk"]);
+  assert.deepEqual(result.leftOut, ["/plan:House/room:Office/desk"]);
   assert.match(result.errors[0]!, /desk/);
-  const office = (store.json["plan:Home"] as Json)["room:Office"] as Json;
+  const office = (store.json["plan:House"] as Json)["room:Office"] as Json;
   assert.ok(office.window);
   assert.equal(office.desk, undefined);
 });
@@ -48,7 +48,7 @@ test("a piece moved to a place it does not fit stays where it was", () => {
 test("a patch may leave out the plan's own key", () => {
   const store = living();
   assert.ok(store.apply({ "room:Living": { label: "Lounge" } }).ok);
-  assert.equal(((store.json["plan:Home"] as Json)["room:Living"] as Json).label, "Lounge");
+  assert.equal(((store.json["plan:House"] as Json)["room:Living"] as Json).label, "Lounge");
 });
 
 test("a step is undone and redone as a whole", () => {
@@ -74,7 +74,7 @@ test("a file with errors is not opened, and the plan stays", () => {
   const store = living();
   const before = store.text;
   assert.equal(store.open("not json").ok, false);
-  assert.equal(store.open('{"version":"1.0","plan:Home":{}}').ok, false);
+  assert.equal(store.open('{"version":"1.0","plan:House":{}}').ok, false);
   assert.equal(store.text, before);
   assert.ok(store.open(before).ok);
   assert.equal(store.unsaved, false);

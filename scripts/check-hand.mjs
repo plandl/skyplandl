@@ -1,10 +1,10 @@
-// Moving things by hand in the Rust version's window: the land's fence, a wall, a sofa, a door, a tree and the house are
+// Moving things by hand in the app's window: the land's fence, a wall, a sofa, a door, a tree and the house are
 // dragged on the drawing with the pointer's own events, also while the model changes the plan, and each is undone.
-//   npm run build:drive && npm run check:rust-hand
+//   npm run build:drive && npm run check:hand
 
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { launch, sleep } from "./tauri-drive.mjs";
+import { launch, sleep } from "./drive.mjs";
 
 const folder = process.argv.find((argument) => argument.startsWith("--pictures="))?.split("=")[1];
 if (folder) mkdirSync(folder, { recursive: true });
@@ -106,7 +106,7 @@ try {
   await app.evaluate("(document.getElementById('undo').click(), document.getElementById('undo').click(), true)");
   assert.deepEqual((await json("plot:Plot building:House")).at, [5000 + 0, 7000]);
   assert.deepEqual(await app.problems(), []);
-  console.log(`Things are moved by hand in the Rust version, also while the model changes the plan:\n  ${said.join("\n  ")}`);
+  console.log(`Things are moved by hand in the app, also while the model changes the plan:\n  ${said.join("\n  ")}`);
 } finally {
   await app.close();
 }

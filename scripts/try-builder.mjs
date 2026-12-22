@@ -1,11 +1,11 @@
-// Tries the real builder model without the voice: the sentences come word by word, as fast as people speak, where a
+// With the Electron version, which has the same engine: tries the real builder model without the voice: the sentences come word by word, as fast as people speak, where a
 // voice's transcript would come. THIS COSTS MONEY, about $0.15 a run, with the key kept in the Keychain:
 //   node scripts/try-builder.mjs --limit=0.5
 // Pictures and a log go to release/builder, which git ignores.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { launch, sleep } from "./drive.mjs";
+import { launch, sleep } from "./electron-drive.mjs";
 
 const limit = Number(process.argv.find((argument) => argument.startsWith("--limit="))?.split("=")[1]);
 if (!(limit > 0)) throw new Error("Say how many dollars it may cost at most: --limit=0.5");
