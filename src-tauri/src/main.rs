@@ -17,9 +17,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::json;
-use tauri::utils::config::{BackgroundThrottlingPolicy, WindowEffectsConfig};
-use tauri::window::{Color, Effect, EffectState};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, TitleBarStyle, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::utils::config::BackgroundThrottlingPolicy;
+#[cfg(target_os = "macos")]
+use tauri::{RunEvent, TitleBarStyle, utils::config::WindowEffectsConfig, window::{Color, Effect, EffectState}};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// The window has a plan that is not saved.
@@ -241,11 +242,11 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("the window could not be opened");
-    app.run(|app, event| {
+    app.run(|_app, _event| {
         #[cfg(target_os = "macos")]
-        if let RunEvent::Opened { urls } = &event {
+        if let RunEvent::Opened { urls } = &_event {
             for path in urls.iter().filter_map(|url| url.to_file_path().ok()) {
-                opened(app, files::open(app, &path));
+                opened(_app, files::open(_app, &path));
             }
         }
     });
