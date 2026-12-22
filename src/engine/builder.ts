@@ -33,6 +33,8 @@ export interface BuilderHost {
   isRoom(words: string): boolean;
   /** What is on screen, for the model. */
   view(): string;
+  /** What the person has picked on the plan, or is moving, for the model. */
+  picked?(): string | undefined;
   file(action: "save" | "open" | "new"): Promise<string>;
   onState(state: BuilderState): void;
   onReport(report: StepReport): void;
@@ -77,7 +79,7 @@ export class Builder {
   private running: AbortController | undefined;
   /** Said since the last pause, and not yet compared with the plan. */
   private unreviewed = "";
-  private readonly recent: { text: string; changed: boolean }[] = [];
+  private readonly recent: { text: string; step: number }[] = [];
 
   constructor(store: PlanStore, transcript: Transcript, model: ModelClient, host: BuilderHost, options: BuilderOptions = {}) {
     this.store = store;
@@ -117,6 +119,16 @@ export class Builder {
     clearTimeout(this.timer);
   }
 
+  /** The person moved something: what the model is told of it, and the step it was. */
+  moved(what: string, step: number): void {
+    this.note(`BY HAND the person ${what}`, step);
+  }
+
+  private note(text: string, step: number): void {
+    this.recent.push({ text, step });
+    if (this.recent.length > REMEMBERED) this.recent.shift();
+  }
+
   private schedule(): void {
     clearTimeout(this.timer);
     if (this.running) return;
@@ -138,6 +150,7 @@ export class Builder {
     const before = this.store.json;
     const planBefore = this.store.plan;
     const goesOn = this.store.beginStep(words, review);
+    const step = this.store.stepId;
     try {
       if (review || !this.quick(words, report)) await this.step(words, report, controller.signal, review);
       if (!review && !report.quick && !controller.signal.aborted) this.unreviewed = `${this.unreviewed} ${report.heard}`.trim();
@@ -150,10 +163,7 @@ export class Builder {
     }
     this.store.endStep();
     if (!report.quick) report.done.unshift(...describeChanges(changesOf(before, this.store.json), before, this.store.json, this.store.plan, planBefore));
-    // Undone steps are no steps any more: the numbers begin again.
-    const undone = report.done.some((one) => /^(undid|redid|did it again)/.test(one));
-    if (undone) for (const one of this.recent) one.changed = false;
-    if (!review || report.done.length + report.failed.length > 0) this.remember(report, controller.signal.aborted, !undone && this.store.json !== before, goesOn);
+    if (!review || report.done.length + report.failed.length > 0) this.remember(report, controller.signal.aborted, step, goesOn);
     this.running = undefined;
     // The words that came meanwhile first: the voice reports when all is done.
     this.schedule();
@@ -161,21 +171,22 @@ export class Builder {
     this.host.onState("idle");
   }
 
-  private remember({ heard, done, failed }: StepReport, stopped: boolean, changed: boolean, goesOn: boolean): void {
+  private remember({ heard, done, failed }: StepReport, stopped: boolean, step: number, goesOn: boolean): void {
     const what = [...done, ...failed.map((one) => `could not: ${one}`), ...(stopped ? ["stopped by the person"] : [])];
-    const last = this.recent.at(-1);
+    const last = this.recent.findLast((one) => one.step === step);
     if (goesOn && last) {
       last.text += `; then ${what.join("; ")}`;
       return;
     }
-    this.recent.push({ text: `"${heard}" -> ${what.join("; ") || "nothing"}`, changed });
-    if (this.recent.length > REMEMBERED) this.recent.shift();
+    this.note(`"${heard}" -> ${what.join("; ") || "nothing"}`, step);
   }
 
   /** What was done lately, with how many steps back each change is. */
   private steps(): string {
-    let back = this.recent.filter(({ changed }) => changed).length;
-    return this.recent.map(({ text, changed }) => (changed ? `- [step ${back--}] ${text}` : `- ${text}`)).join("\n");
+    return this.recent.map(({ text, step }) => {
+      const back = this.store.back(step);
+      return back.length > 0 ? `- [${back.length > 1 ? "steps" : "step"} ${back.join(" and ")}] ${text}` : `- ${text}`;
+    }).join("\n");
   }
 
   private quick(words: string, report: StepReport): boolean {
@@ -198,12 +209,15 @@ export class Builder {
 
   private context(words: string, review: boolean): string {
     const { plan } = this.store;
+    const picked = this.host.picked?.();
+    this.store.seen();
     const warnings = plan?.diagnostics.filter(({ severity }) => severity === "warning") ?? [];
     return [
       `PLAN NOW\n${JSON.stringify(this.store.json)}`,
       `ROOMS\n${roomLines(plan)}`,
       warnings.length > 0 ? `CHECKER'S WARNINGS (a plan still being described has some)\n${warnings.slice(0, NOTES).map((one) => `- ${diagnosticLine(one)}`).join("\n")}` : "",
       `ON SCREEN: ${this.host.view()}`,
+      picked ? `PICKED BY HAND: ${picked}` : "",
       this.recent.length > 0 ? `DONE RECENTLY (what was said -> what was done; each that changed the plan is a step for undo, the last is 1)\n${this.steps()}` : "",
       `CONVERSATION SO FAR\n${this.transcript.recent()}`,
       review ? `CHECK\nThe person has paused. They said: "${words}"\n${REVIEW}` : `NEW WORDS\n"${words}"`
@@ -247,6 +261,11 @@ export class Builder {
         ...(reasoning ? { reasoning_details: reasoning } : {})
       });
       results.forEach(({ text }, index) => messages.push({ role: "tool", tool_call_id: calls[index]!.id, content: text }));
+      if (this.store.movedByHand) {
+        // What it writes next is meant for the plan as the person left it.
+        this.store.seen();
+        messages.push({ role: "user", content: `Meanwhile the person moved things by hand. Leave them there.\nPLAN NOW\n${JSON.stringify(this.store.json)}` });
+      }
       const more = this.transcript.take();
       if (more) {
         report.heard += ` ${more}`;
@@ -308,13 +327,14 @@ export class Builder {
   private change(args: Json, failed: string[], mended: boolean): Outcome {
     // Some answers leave out "patch" and give the plan itself.
     const patch = isObject(args.patch) ? args.patch : args;
-    const { ok, changes, errors, leftOut, newWarnings } = this.store.apply(patch);
+    const { ok, changes, errors, leftOut, newWarnings, kept } = this.store.apply(patch);
     if (!ok) {
       failed.push(errors[0] ?? "the change did not fit");
       return { text: `Nothing was changed: the plan would have errors.\n${errors.slice(0, 8).join("\n")}\nSend a corrected patch.`, again: true };
     }
     const collisions = newWarnings.filter(({ code }) => COLLISION.test(code));
     const lines = [changes.length > 0 ? `Changed: ${changes.map((one) => `${one.change} ${one.pointer}`).join(", ")}` : "That changed nothing."];
+    if (kept.length > 0) lines.push(`Kept where the person has just put it by hand: ${kept.join(", ")}`);
     if (leftOut.length > 0) {
       failed.push(errors[0]!);
       lines.push(`Left out, because it does not fit: ${leftOut.join(", ")}`, ...errors.slice(0, 8), "Send only what was left out, corrected.");

@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "SkyPlanDL",
+  "identifier": "org.plandl.skyplandl.rust",
+  "version": "0.2.0",
+  "build": {
+    "beforeBuildCommand": "npm run build:window",
+    "frontendDist": "../dist/window"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost blob: data:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "category": "GraphicsAndDesign",
+    "copyright": "The PlanDL contributors, MIT License",
+    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "fileAssociations": [{ "ext": ["json"], "name": "PlanDL plan", "role": "Editor", "rank": "Alternate" }],
+    "macOS": { "minimumSystemVersion": "14.5", "signingIdentity": "-", "hardenedRuntime": false }
+  }
+}

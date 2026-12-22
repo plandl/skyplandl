@@ -1,0 +1,199 @@
+@import "@plandl/viewer/style.css";
+
+/* The conversation at the side, and the drawing in the rest of the window, from the empty plot on. Before the first word
+   the side has something to begin with. The side is the system's own translucent material; the plan lies on a sheet over it. */
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#1d1d1f, #f2f2f3);
+  --ink-2: light-dark(#4b4c50, #c3c4c8);
+  --ink-3: light-dark(#6a6b70, #9d9ea4);
+  --line: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.12));
+  --sheet: light-dark(#ffffff, #232325);
+  --side: light-dark(rgb(246 246 247 / 0.72), rgb(30 30 32 / 0.68));
+  --field: light-dark(#ffffff, #2f2f32);
+  --bubble: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.09));
+  --hover: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.09));
+  --sky: light-dark(#0b6fcb, #5cb0ff);
+  --sky-wash: light-dark(rgb(11 111 203 / 0.1), rgb(92 176 255 / 0.16));
+  --on-sky: light-dark(#ffffff, #0c1b2a);
+  --bad: light-dark(#b3261e, #ff9a91);
+  --lift: 0 0 0 0.5px var(--line), 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px rgb(0 0 0 / 0.07);
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --bar: 52px;
+  --talk: 372px;
+  font: 400 14px / 1.5 -apple-system, system-ui, "Segoe UI", sans-serif;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+
+  /* The viewer's own controls, in the window's colours. */
+  --plandl-color-paper: var(--field);
+  --plandl-color-paper-2: light-dark(#f3f3f4, #3a3a3e);
+  --plandl-color-plate: #ffffff;
+  --plandl-color-ink: var(--ink);
+  --plandl-color-ink-2: var(--ink-2);
+  --plandl-color-ink-3: var(--ink-3);
+  --plandl-color-rule-2: var(--line);
+  --plandl-color-accent: var(--sky);
+  --plandl-color-accent-deep: var(--sky);
+  --plandl-color-accent-wash: var(--sky-wash);
+  --plandl-color-accent-ink: var(--on-sky);
+  --plandl-color-focus: var(--sky);
+  --plandl-radius-input: 9px;
+  --plandl-shadow-card: none;
+  /* On the drawing, which is white in the dark too. */
+  --mark: #0a7cd6;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--side); cursor: default; user-select: none; -webkit-user-select: none; }
+#lines, textarea, input { user-select: text; -webkit-user-select: text; }
+button, input, textarea { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: default; }
+:is(button, input):focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+svg .full { fill: currentColor; stroke: none; }
+
+/* ---- The bar, which moves the window */
+
+.bar { position: absolute; inset: 0 0 auto; z-index: 10; height: var(--bar); display: flex; align-items: center; gap: 4px; padding: 0 14px; }
+[data-platform="darwin"] .bar { padding-left: 88px; }
+.bar h1 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar h1 { padding-left: max(8px, calc(var(--talk) - 158px)); transition: padding 0.34s var(--ease); }
+[data-folded] .bar h1 { padding-left: 8px; }
+[data-unsaved] #name::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--ink-3); vertical-align: 2px; }
+.cost { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 6px; }
+.group { display: flex; margin-right: 4px; }
+
+.icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0; border-radius: 8px; color: var(--ink-2); }
+.icon svg { width: 18px; height: 18px; }
+.quiet { height: 30px; padding: 0 11px; border-radius: 8px; color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.strong { background: var(--field); color: var(--ink); box-shadow: 0 0 0 0.5px var(--line), 0 1px 2px rgb(0 0 0 / 0.06); }
+:is(.icon, .quiet):hover:enabled { background: var(--hover); color: var(--ink); }
+.strong:hover:enabled { background: color-mix(in srgb, var(--field) 92%, var(--ink)); }
+:is(.icon, .quiet):active:enabled { transform: scale(0.96); }
+:is(.icon, .quiet):disabled { opacity: 0.35; }
+.danger { color: var(--bad); }
+
+/* ---- The two sides */
+
+main { display: grid; grid-template-columns: var(--talk) minmax(0, 1fr); height: 100%; transition: grid-template-columns 0.34s var(--ease); }
+[data-folded] main { grid-template-columns: 0 minmax(0, 1fr); }
+
+.stage { padding: var(--bar) 10px 10px 0; min-height: 0; }
+[data-folded] .stage { padding-left: 10px; }
+#plan { position: relative; height: 100%; margin: 0; display: flex; flex-direction: column; padding: 8px; border-radius: 14px; background: var(--sheet); box-shadow: var(--lift); }
+#plan .plandl-view-canvas { flex: 1; min-height: 0; border: 0; border-radius: 8px; }
+/* The whole plan in the window, however tall it is. */
+#plan .plandl-drawing, #plan .plandl-drawing > svg { height: 100%; }
+/* The viewer gives the model the height it had when 3D was turned on; here it follows the window. */
+#plan .plandl-3d { height: 100% !important; }
+#plan .plandl-controls { font-size: 13px; }
+
+.talk { display: flex; flex-direction: column; width: var(--talk); min-height: 0; height: 100%; padding: var(--bar) 14px 14px; overflow: hidden; transition: transform 0.34s var(--ease), opacity 0.2s; }
+[data-folded] .talk { transform: translateX(-24px); opacity: 0; visibility: hidden; }
+
+/* ---- Moving things on the drawing */
+
+#plan .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; border-radius: 14px; pointer-events: none; z-index: 3; }
+.marks > :is(polygon, circle, polyline) { fill: color-mix(in srgb, var(--mark) 12%, transparent); stroke: var(--mark); stroke-width: 1.5; }
+.marks > .line { fill: none; stroke-width: 3; }
+.marks > .over { stroke-opacity: 0.75; }
+.marks > .held { stroke-width: 2.5; }
+.marks > .knob { fill: #fff; stroke-width: 2; }
+.grip circle { fill: #fff; stroke: #0000002e; stroke-width: 1; }
+.grip path { stroke: #57606c; stroke-width: 1.2; }
+.grip.on circle { fill: var(--mark); stroke: none; }
+.grip.on path { stroke: #fff; }
+.tag { position: absolute; top: 0; left: 0; z-index: 4; padding: 4px 9px; border-radius: 8px; background: #1d1d1fe6; color: #fff; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+#plan[data-over] .plandl-drawing { cursor: grab !important; }
+#plan[data-over="ew-resize"] .plandl-drawing { cursor: ew-resize !important; }
+#plan[data-over="ns-resize"] .plandl-drawing { cursor: ns-resize !important; }
+#plan[data-over="move"] .plandl-drawing { cursor: move !important; }
+#plan[data-holding][data-over="grab"], #plan[data-holding][data-over="grab"] * { cursor: grabbing !important; }
+
+/* ---- Before the first word */
+
+:is(.hello, .starts) { display: none; }
+[data-stage="home"] #lines { display: none; }
+[data-stage="home"] .hello { display: block; padding: 26px 6px 18px; }
+.hello h2 { margin: 0 0 8px; font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+.hello p { margin: 0; color: var(--ink-2); text-wrap: pretty; }
+[data-stage="home"] .starts { display: block; flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 14px; }
+[data-stage="home"] .composer { order: 1; }
+.ideas { margin: 0; padding: 0; list-style: none; }
+.ideas button { display: block; width: 100%; padding: 8px 10px; border-radius: 9px; color: var(--ink-2); text-align: left; }
+.ideas button:hover { background: var(--hover); color: var(--ink); }
+.recent { margin-top: 22px; padding: 0 6px 4px; }
+.recent h3 { margin: 0 0 8px; padding-left: 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.recent ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.recent button { display: block; width: 100%; padding: 5px 5px 7px; border-radius: 11px; background: var(--field); box-shadow: var(--lift); text-align: left; }
+.recent button:hover { background: color-mix(in srgb, var(--field) 92%, var(--ink)); }
+.recent img { display: block; width: 100%; height: 84px; padding: 5px; object-fit: contain; border-radius: 7px; background: #fff; }
+.recent span { display: block; padding: 6px 5px 0; font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- The conversation */
+
+#lines { flex: 1; min-height: 0; margin: 0; padding: 8px 4px 18px; overflow-y: auto; overscroll-behavior: contain; list-style: none; display: flex; flex-direction: column; gap: 10px; mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 18px), transparent); }
+#lines > :first-child { margin-top: auto; }
+#lines li { overflow-wrap: anywhere; animation: come 0.24s var(--ease) both; }
+@keyframes come { from { opacity: 0; transform: translateY(5px); } }
+#lines .person { align-self: flex-end; max-width: 92%; padding: 8px 13px; border-radius: 16px 16px 5px 16px; background: var(--bubble); }
+#lines .voice { padding: 0 4px; }
+#lines :is(.deed, .failed) { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; padding: 0 4px; color: var(--ink-3); font-size: 13px; }
+#lines :is(.deed, .failed) + :is(.deed, .failed) { margin-top: -6px; }
+#lines svg { width: 14px; height: 14px; margin-top: 3px; color: var(--sky); stroke-width: 2; }
+#lines .failed, #lines .failed svg { color: var(--bad); }
+
+/* ---- The composer */
+
+.composer { flex: none; border-radius: 20px; background: var(--field); box-shadow: var(--lift); transition: box-shadow 0.2s; }
+.composer:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--sky) 45%, transparent), 0 8px 24px rgb(0 0 0 / 0.08); }
+[data-voice="listening"] .composer { box-shadow: 0 0 0 1.5px var(--sky), 0 8px 28px color-mix(in srgb, var(--sky) 18%, transparent); }
+#type { margin: 0; }
+#text { display: block; width: 100%; max-height: 132px; padding: 14px 16px 4px; border: 0; outline: 0; resize: none; background: none; line-height: 1.45; field-sizing: content; }
+#text::placeholder { color: var(--ink-3); }
+.controls { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }
+
+.mic { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 14px 0 10px; border-radius: 99px; background: var(--sky); color: var(--on-sky); font-size: 13px; font-weight: 600; }
+.mic svg { width: 18px; height: 18px; }
+.mic rect { fill: currentColor; stroke: none; }
+.mic .slash { display: none; }
+.mic:hover { filter: brightness(1.07); }
+.mic:active { transform: scale(0.97); }
+[data-voice="listening"] .mic { background: var(--sky-wash); color: var(--sky); }
+[data-voice="muted"] .mic { background: var(--bubble); color: var(--ink-2); }
+[data-voice="muted"] .mic .slash { display: block; }
+[data-voice="connecting"] .mic { opacity: 0.6; }
+.wave { flex: none; width: 58px; height: 24px; color: var(--sky); display: none; }
+[data-voice="listening"] .wave { display: block; }
+.status { flex: 1; color: var(--ink-3); font-size: 12.5px; line-height: 1.35; }
+.status.problem { color: var(--bad); }
+[data-building="true"] .status { background: linear-gradient(90deg, var(--ink-3) 35%, var(--sky) 50%, var(--ink-3) 65%) 0 0 / 250% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: sweep 1.5s linear infinite; }
+@keyframes sweep { from { background-position: 100% 0; } to { background-position: -25% 0; } }
+.send { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: var(--ink); color: var(--field); }
+.send svg { width: 18px; height: 18px; stroke-width: 2; }
+#stop { width: 34px; height: 34px; border-radius: 50%; background: var(--bubble); }
+
+/* ---- The key */
+
+dialog { width: min(456px, calc(100vw - 48px)); padding: 24px; border: 0; border-radius: 18px; background: var(--sheet); color: inherit; box-shadow: 0 0 0 0.5px var(--line), 0 24px 80px rgb(0 0 0 / 0.3); }
+dialog[open] { animation: come 0.22s var(--ease); }
+dialog::backdrop { background: rgb(0 0 0 / 0.28); }
+dialog h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.012em; }
+dialog p { margin: 0 0 16px; color: var(--ink-2); text-wrap: pretty; }
+dialog label { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 600; }
+dialog input { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+dialog .problem { min-height: 20px; margin: 5px 0; color: var(--bad); font-size: 13px; }
+dialog .small { font-size: 12.5px; color: var(--ink-3); }
+.dialog-actions { display: flex; align-items: center; gap: 6px; }
+.dialog-actions .quiet { height: 34px; }
+.primary { height: 34px; padding: 0 16px; border-radius: 9px; background: var(--sky); color: var(--on-sky); font-weight: 600; font-size: 13px; }
+.primary:hover { filter: brightness(1.07); }
+.spread { flex: 1; }
+
+@media (max-width: 1040px) { :root { --talk: 316px; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; } [data-building="true"] .status { color: var(--ink-3); background: none; } }
+@media (prefers-reduced-transparency: reduce) { :root { --side: light-dark(#f4f4f5, #1e1e20); } }
+@media (prefers-contrast: more) { :root { --ink-3: var(--ink-2); --line: light-dark(rgb(0 0 0 / 0.45), rgb(255 255 255 / 0.5)); } }

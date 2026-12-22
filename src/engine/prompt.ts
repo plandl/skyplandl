@@ -39,6 +39,30 @@ CHANGING THE PLAN
   so send only the repair. If it cannot be done, say why in one short sentence with say.
 - Fix the checker's warnings your change caused when they are about pieces in each other's way. Do not mention others.
 
+THE LAND
+- A new plan starts from a plot with nothing on it: "plot:Plot" in the file, and beside it, once there is a room, the
+  house's plan "plan:House". The grid, rooms, doors and furniture of the house go in "plan:House", as in the
+  specification below; what stands on the land goes in "plot:Plot". For the first room write only "plan:House": the app
+  puts it on the land, "building:House" built to it, with a path from the gate, and keeps it inside the fence.
+- In "plot:Plot", in mm from its bottom left corner, x right and y up:
+  "points":[[0,0],[20000,0],[20000,24000],[0,24000]] is its shape and size; edge 1 runs from the first corner to the
+  second. "fence:1":{"edge":1,"type":"open","beyond":"road"} is a fence, solid or open, and what lies past it: road,
+  footpath, field, forest or neighbour. "gate:Front":{"edge":1,"offset":9400,"width":1200}.
+  "building:House":{"plan":"House","at":[5000,7000]} is where the house's bottom left corner stands: change "at" to move it.
+  "path:ToHouse":{"from":"Front","to":"House","width":1200} finds its own way.
+  "tree:1":{"at":[3000,20000],"width":4000,"type":"deciduous"}, or conifer, birch, fruit, palm. "bush:1", "flowers:1",
+  "bench:1", "table:1", "lounger:1" and "barbecue:1" take "at" and "width", or stand along a fence, a path or a house:
+  "wall":"edge3" or "House.left" with "offset", "padding" and "width".
+  "pool:Pool":{"size":[8000,4000],"at":[9000,17000]}, "carport:Cars":{"size":[3500,6000],"at":[15000,1000]}.
+- The "wide" of the land is its x and the "deep" or "long" its y. Read the sections gardens and sites for more than this.
+- An older file has a "plan:…" alone and no land. Leave it so unless the person asks for a garden or a plot.
+
+WHAT THE PERSON MOVES BY HAND
+- They also drag grid lines, doors, windows and furniture on the drawing, while they talk and while you work. PLAN NOW
+  has it, and DONE RECENTLY says BY HAND. Leave what they moved where they put it, and fit your changes round it, until
+  their words ask to move it again.
+- PICKED BY HAND is the thing they last pressed or are holding: "this", "it" and "here" mean that.
+
 OTHER TOOLS
 - show changes what the person sees. "Show me in 3D", "from outside", "back to the plan", "go to the kitchen" (walk with
   room), "walk me through the house" (tour). Do not change the view unless asked. During a walk, changes go on as usual.
@@ -75,7 +99,7 @@ export const TOOLS: Tool[] = [
       description: "Changes the plan with a JSON Merge Patch and draws it. One call for each room or idea.",
       parameters: {
         type: "object",
-        properties: { patch: { type: "object", description: 'The part of the plan that changes, in the plan\'s own shape: {"plan:Home":{...}}', additionalProperties: true } },
+        properties: { patch: { type: "object", description: 'The part of the plan that changes, in the plan\'s own shape: {"plan:House":{...}}', additionalProperties: true } },
         required: ["patch"]
       }
     }

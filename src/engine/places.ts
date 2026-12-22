@@ -4,12 +4,15 @@
 import { buildScene, WalkWorld } from "@plandl/3d";
 import { allSpaces, groundStorey, storeyNames } from "@plandl/core";
 import type { ResolvedPlan, ResolvedRoom } from "@plandl/core";
+import { housesOf } from "./house.ts";
 
 export interface Spot {
   storey: number;
   x: number;
   y: number;
   heading: number;
+  /** On a plot, the building one stands in. */
+  house?: string;
 }
 
 type Bounds = ResolvedRoom["bounds"];
@@ -20,7 +23,6 @@ const DOOR_STEP = 700;
 
 const contains = ({ minX, maxX, minY, maxY }: Bounds, x: number, y: number): boolean => x >= minX && x <= maxX && y >= minY && y <= maxY;
 const normal = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-/** The space a part belongs to: a merged room's parts are one room. */
 const whole = (room: ResolvedRoom): string => room.compound || room.name;
 
 interface Doorway {
@@ -33,30 +35,65 @@ interface Doorway {
 export class Places {
   readonly plan: ResolvedPlan;
   private readonly world: WalkWorld;
-  private readonly storeys: string[];
+  /** The storeys of each house, lowest first, and the house a room is in. */
+  private readonly storeys = new Map<string | undefined, string[]>();
+  private readonly houses = new Map<ResolvedRoom, string | undefined>();
+  private readonly main: { name: string | undefined; plan: ResolvedPlan } | undefined;
   readonly rooms: ResolvedRoom[];
   private readonly doorways: Doorway[] = [];
 
   constructor(plan: ResolvedPlan) {
     this.plan = plan;
     this.world = new WalkWorld(buildScene(plan));
-    this.storeys = storeyNames(plan);
-    this.rooms = allSpaces(plan).filter((room) => room.type === "ROOM" || room.type === "TERRACE");
-    const parts = new Map(allSpaces(plan).map((room) => [room.name, whole(room)]));
-    for (const link of plan.connections) {
-      const opening = plan.openings.find((one) => one.type !== "WINDOW" && one.location.line === link.location.line && one.storey === link.storey);
-      if (!opening) continue;
-      const rooms = link.rooms.map((name) => parts.get(name) ?? name) as [string, string];
-      this.doorways.push({ rooms, storey: this.storeyIndex(link.storey), x: (opening.start.x + opening.end.x) / 2, y: (opening.start.y + opening.end.y) / 2 });
+    this.rooms = [];
+    // On a plot everything is where it is drawn: each house moved to its place on the land.
+    for (const { name, plan: house, offset } of housesOf(plan)) {
+      this.main ??= { name, plan: house };
+      this.storeys.set(name, storeyNames(house));
+      const spaces = allSpaces(house);
+      for (const room of spaces) {
+        if (room.type !== "ROOM" && room.type !== "TERRACE") continue;
+        const { minX, maxX, minY, maxY } = room.bounds;
+        const here = name === undefined ? room : { ...room, bounds: { minX: minX + offset.x, maxX: maxX + offset.x, minY: minY + offset.y, maxY: maxY + offset.y } };
+        this.rooms.push(here);
+        this.houses.set(here, name);
+      }
+      const parts = new Map(spaces.map((room) => [room.name, whole(room)]));
+      for (const link of house.connections) {
+        const opening = house.openings.find((one) => one.type !== "WINDOW" && one.location.line === link.location.line && one.storey === link.storey);
+        if (!opening) continue;
+        const rooms = link.rooms.map((one) => (one === "OUTSIDE" ? one : this.wholeIn(name, parts.get(one) ?? one))) as [string, string];
+        const { start, end } = opening;
+        this.doorways.push({ rooms, storey: this.index(name, link.storey), x: (start.x + end.x) / 2 + offset.x, y: (start.y + end.y) / 2 + offset.y });
+      }
     }
   }
 
-  storeyIndex(name: string | undefined): number {
-    return name === undefined ? 0 : Math.max(0, this.storeys.indexOf(name));
+  private wholeIn(house: string | undefined, room: string): string {
+    return house === undefined ? room : `${house}/${room}`;
+  }
+
+  /** The space a part belongs to: a merged room's parts are one room. */
+  private whole(room: ResolvedRoom): string {
+    return this.wholeIn(this.houses.get(room), whole(room));
+  }
+
+  private index(house: string | undefined, storey: string | undefined): number {
+    return storey === undefined ? 0 : Math.max(0, (this.storeys.get(house) ?? []).indexOf(storey));
+  }
+
+  /** The storey a room is on, lowest first. */
+  storeyOf(room: ResolvedRoom): number {
+    return this.index(this.houses.get(room), room.storey);
+  }
+
+  /** The room as it is in this plan, given as another one had it. */
+  same(room: ResolvedRoom): ResolvedRoom | undefined {
+    return this.rooms.find((one) => one.name === room.name && one.storey === room.storey) ?? this.rooms.find((one) => one.name === room.name);
   }
 
   get groundIndex(): number {
-    return this.storeyIndex(groundStorey(this.plan)?.name);
+    return this.main ? this.index(this.main.name, groundStorey(this.main.plan)?.name) : 0;
   }
 
   /** The room someone means: by its name, its label or its type ("the living room"), on `storey` first. */
@@ -71,7 +108,7 @@ export class Places {
       return bare.length >= 3 && names.some((name) => name.includes(bare) || bare.includes(name)) ? 1 : 0;
     };
     const best = this.rooms
-      .map((room) => ({ room, points: score(room) * 2 + (storey !== undefined && this.storeyIndex(room.storey) === storey ? 1 : 0) }))
+      .map((room) => ({ room, points: score(room) * 2 + (storey !== undefined && this.storeyOf(room) === storey ? 1 : 0) }))
       .filter(({ points }) => points >= 2)
       .sort((a, b) => b.points - a.points || b.room.area - a.room.area);
     return best[0]?.room;
@@ -79,7 +116,7 @@ export class Places {
 
   /** The room a point is in. */
   at(x: number, y: number, storey: number): ResolvedRoom | undefined {
-    return this.rooms.find((room) => this.storeyIndex(room.storey) === storey && contains(room.bounds, x, y));
+    return this.rooms.find((room) => this.storeyOf(room) === storey && contains(room.bounds, x, y));
   }
 
   /** Whether someone can stand at a point. */
@@ -90,7 +127,7 @@ export class Places {
   /** The best place to stand in a room: open, and near its middle. */
   spotIn(room: ResolvedRoom, from?: { x: number; y: number }): Spot | undefined {
     const { minX, maxX, minY, maxY } = room.bounds;
-    const storey = this.storeyIndex(room.storey);
+    const storey = this.storeyOf(room);
     const middle = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
     let best: { x: number; y: number; z: number; points: number } | undefined;
     const steps = 8;
@@ -107,7 +144,8 @@ export class Places {
     if (!best) return undefined;
     // Coming in, one looks on into the room; put down in it, along its longest view.
     const ahead = from && Math.hypot(best.x - from.x, best.y - from.y) > 800 ? Math.atan2(middle.y - from.y, middle.x - from.x) : this.world.viewFrom(best.x, best.y, best.z);
-    return { storey, x: best.x, y: best.y, heading: ahead * DEGREES };
+    const house = this.houses.get(room);
+    return { storey, x: best.x, y: best.y, heading: ahead * DEGREES, ...(house === undefined ? {} : { house }) };
   }
 
   /** The nearest place to a point where one can stand, within `reach`, in the same room if it can be. */
@@ -129,16 +167,16 @@ export class Places {
 
   /** In front of the way in, facing the house. */
   outside(): Spot | undefined {
-    const walker = this.world.entrance();
+    const walker = this.world.entrance(this.main?.name);
     return walker && { storey: this.groundIndex, x: walker.x, y: walker.y, heading: walker.heading * DEGREES };
   }
 
   /** The spots to pass from where one stands to a room: up to each doorway, through it, and into the room. */
   route(from: Spot, to: ResolvedRoom): Spot[] {
-    const storey = this.storeyIndex(to.storey);
+    const storey = this.storeyOf(to);
     const here = this.at(from.x, from.y, from.storey);
-    const start = here ? whole(here) : "OUTSIDE";
-    const goal = whole(to);
+    const start = here ? this.whole(here) : "OUTSIDE";
+    const goal = this.whole(to);
     const spots: Spot[] = [];
     let at = { x: from.x, y: from.y };
     if (from.storey === storey && start !== goal) {
@@ -179,7 +217,7 @@ export class Places {
   private sidesOf({ x, y, storey }: Doorway, into: string): { before: { x: number; y: number }; after: { x: number; y: number } } | undefined {
     const inside = (point: { x: number; y: number }): boolean => {
       const room = this.at(point.x, point.y, storey);
-      return into === "OUTSIDE" ? room === undefined : room !== undefined && whole(room) === into;
+      return into === "OUTSIDE" ? room === undefined : room !== undefined && this.whole(room) === into;
     };
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const after = { x: x + dx * DOOR_STEP, y: y + dy * DOOR_STEP };
@@ -196,18 +234,18 @@ export class Places {
     const visit = (name: string, storey: number): void => {
       if (seen.has(name)) return;
       seen.add(name);
-      const room = this.rooms.filter((one) => whole(one) === name).sort((a, b) => b.area - a.area)[0];
+      const room = this.rooms.filter((one) => this.whole(one) === name).sort((a, b) => b.area - a.area)[0];
       if (room?.type === "ROOM") order.push(room);
       for (const { rooms, storey: on } of this.doorways) {
         if (on === storey && rooms.includes(name)) visit(rooms[0] === name ? rooms[1] : rooms[0], storey);
       }
     };
-    const levels = [...new Set(this.rooms.map((room) => this.storeyIndex(room.storey)))].sort((a, b) => a - b);
+    const levels = [...new Set(this.rooms.map((room) => this.storeyOf(room)))].sort((a, b) => a - b);
     const ground = this.groundIndex;
     for (const level of [...levels.filter((one) => one >= ground), ...levels.filter((one) => one < ground).reverse()]) {
       seen.delete("OUTSIDE");
       visit("OUTSIDE", level);
-      for (const room of this.rooms) if (this.storeyIndex(room.storey) === level) visit(whole(room), level);
+      for (const room of this.rooms) if (this.storeyOf(room) === level) visit(this.whole(room), level);
     }
     return order;
   }

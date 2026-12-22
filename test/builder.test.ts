@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Builder } from "../src/engine/builder.ts";
 import type { StepReport } from "../src/engine/builder.ts";
+import { houses, moveLine } from "../src/engine/hand.ts";
 import { PlanStore } from "../src/engine/plan.ts";
 import type { Json } from "../src/engine/plan.ts";
 import { Transcript } from "../src/engine/transcript.ts";
@@ -126,4 +127,28 @@ test("after a pause, what was asked at length is compared with the plan, and wha
   await settle();
   await new Promise((done) => setTimeout(done, 500));
   assert.equal(requests.length, 3, "short words are not looked at twice");
+});
+
+test("what is moved by hand while the model writes stays, and the model is told", async () => {
+  const { store, requests, settle, say } = setup([[["change_plan", { patch: LIVING }]], [["change_plan", { patch: sofa(500) }], ["change_plan", { patch: { "plan:Home": { "room:Living": { sofa: { offset: 9000 } } } } }]], [["change_plan", { patch: { "plan:Home": { "room:Living": { label: "Lounge" } } } }]]]);
+  say("a living room");
+  await settle();
+  let moved = false;
+  store.onChange(() => {
+    const plan = (store.json["plan:Home"] as Json)["room:Living"] as Json;
+    if (moved || !plan.sofa) return;
+    moved = true;
+    queueMicrotask(() => {
+      const house = houses(store.plan!, store.json)[0]!;
+      store.move(moveLine(house, store.json, { kind: "line", axis: "x", index: 1 }, 6000)!, "wall");
+    });
+  });
+  say("a sofa");
+  await settle();
+  const again = requests[2]!.messages.map(({ content }) => content ?? "").join("\n");
+  assert.match(again, /Meanwhile the person moved things by hand/);
+  assert.deepEqual(((store.json["plan:Home"] as Json).grid as Json).lines_x, [6000]);
+  assert.deepEqual(store.undo(), ["a sofa"]);
+  assert.deepEqual(store.undo(), ["wall"]);
+  assert.deepEqual(store.undo(), ["a sofa"]);
 });
