@@ -46,23 +46,26 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential file pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb
+          sudo apt-get install -y build-essential file pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb x11-utils dbus-x11
       - if: runner.os != 'Windows'
         run: cat install.sh | bash
       # The PowerShell that comes with Windows.
       - if: runner.os == 'Windows'
         shell: powershell
         run: Get-Content -Raw install.ps1 | Invoke-Expression
-      - if: runner.os != 'Windows'
+      - if: runner.os == 'macOS'
         name: Start the installed app
         run: |
-          app="$HOME/.local/bin/skyplandl"
-          [ "$RUNNER_OS" = macOS ] && app="/Applications/SkyPlanDL.app/Contents/MacOS/skyplandl"
-          start=""; [ "$RUNNER_OS" = Linux ] && start="xvfb-run -a"
-          $start "$app" --demo & pid=$!
+          /Applications/SkyPlanDL.app/Contents/MacOS/skyplandl --demo & pid=$!
           sleep 15
           kill -0 $pid
           kill $pid
+      # A machine with no desktop: GTK waits for ever without a session of D-Bus. The window's title is set by its page.
+      - if: runner.os == 'Linux'
+        name: Start the installed app
+        run: |
+          test -f ~/.local/share/applications/skyplandl.desktop
+          dbus-run-session -- xvfb-run -a bash -c '~/.local/bin/skyplandl --demo & sleep 20; xwininfo -root -tree | grep "Untitled plan"; found=$?; kill %1; exit $found'
       - if: runner.os == 'Windows'
         name: Start the installed app
         shell: powershell
@@ -70,7 +73,9 @@ jobs:
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SkyPlanDL.lnk")) { throw 'no shortcut' }
           $app = Start-Process "$env:LOCALAPPDATA\Programs\SkyPlanDL\SkyPlanDL.exe" -ArgumentList '--demo' -PassThru
           Start-Sleep 15
+          $app.Refresh()
           if ($app.HasExited) { throw "It ended with $($app.ExitCode)." }
+          if ($app.MainWindowTitle -notlike '*Untitled plan*') { throw "Its window is called '$($app.MainWindowTitle)'." }
           Stop-Process $app
       - uses: actions/setup-node@v5
         with:
@@ -82,4 +87,4 @@ jobs:
       - if: runner.os != 'Linux'
         run: npm run check:demo
       - if: runner.os == 'Linux'
-        run: xvfb-run -a npm run check:demo
+        run: dbus-run-session -- xvfb-run -a npm run check:demo
