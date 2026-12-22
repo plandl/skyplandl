@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Builder } from "../src/engine/builder.ts";
+import type { StepReport } from "../src/engine/builder.ts";
+import { PlanStore } from "../src/engine/plan.ts";
+import type { Json } from "../src/engine/plan.ts";
+import { Transcript } from "../src/engine/transcript.ts";
+import type { ModelClient, ModelRequest } from "../src/shared/model.ts";
+
+type Reply = [name: string, args: Json][] | Error | "hang";
+
+/** A builder whose model gives the replies in turn. */
+function setup(replies: Reply[]) {
+  const store = new PlanStore();
+  const transcript = new Transcript();
+  const requests: ModelRequest[] = [];
+  const reports: StepReport[] = [];
+  const errors: string[] = [];
+  let ids = 0;
+  const model: ModelClient = {
+    async ask(request, onEvent, signal) {
+      requests.push(structuredClone(request));
+      const reply = replies.shift() ?? [];
+      if (reply instanceof Error) throw reply;
+      if (reply === "hang") return new Promise((_, stop) => signal.addEventListener("abort", () => stop(new Error("Stopped"))));
+      for (const [name, args] of reply) onEvent({ type: "call", call: { id: `c${++ids}`, name, args: JSON.stringify(args) } });
+    }
+  };
+  const builder = new Builder(store, transcript, model, {
+    show: ({ view }) => ({ ok: true, said: `showing ${view}` }),
+    isRoom: () => false,
+    view: () => "the plan, 2D",
+    file: async (action) => `did ${action}`,
+    onState: () => {},
+    onReport: (report) => reports.push(report),
+    onCost: () => {},
+    onError: (message) => errors.push(message)
+  });
+  const settle = async (): Promise<void> => {
+    do await new Promise((done) => setTimeout(done, 5)); while (!builder.settled);
+    await new Promise((done) => setTimeout(done, 5));
+  };
+  const say = (text: string): void => transcript.type(text, performance.now());
+  return { store, transcript, builder, requests, reports, errors, settle, say };
+}
+
+const LIVING: Json = { "plan:Home": { grid: { lines_x: [5000], lines_y: [4000] }, "room:Living": { type: "living", x: [0, 1], y: [0, 1] } } };
+const sofa = (offset: number): Json => ({ "plan:Home": { "room:Living": { sofa: { wall: "left", offset, width: 2200 } } } });
+
+test("errors go back to the model, which repairs them in the same step", async () => {
+  const { store, requests, reports, settle, say } = setup([[["change_plan", { patch: LIVING }], ["change_plan", { patch: sofa(3000) }]], [["change_plan", { patch: sofa(500) }]]]);
+  say("a living room with a sofa");
+  await settle();
+  assert.equal(requests.length, 2);
+  const sent = requests[1]!.messages.filter(({ role }) => role === "tool");
+  assert.match(sent[0]!.content!, /^Changed: added/);
+  assert.match(sent[1]!.content!, /^Nothing was changed[\s\S]*sofa/);
+  assert.deepEqual(reports.map(({ done, failed }) => ({ done, failed })), [{ done: ["added living room, 4.9 by 3.9 metres with sofa"], failed: [] }]);
+  store.undo();
+  assert.equal(store.plan, undefined, "one step to undo");
+});
+
+test("what cannot be repaired is given up, said, and never shown", async () => {
+  const wrong: Reply = [["change_plan", { patch: sofa(3000) }]];
+  const { store, requests, reports, settle, say } = setup([[["change_plan", { patch: LIVING }]], wrong, wrong, wrong, wrong, wrong]);
+  say("a living room");
+  await settle();
+  const shown = store.text;
+  say("a sofa in the corner");
+  await settle();
+  assert.equal(requests.length, 5);
+  assert.equal(store.text, shown);
+  assert.equal(reports[1]!.failed.length, 1);
+});
+
+test("the model sees the plan, what was done and only the new words as new", async () => {
+  const { requests, settle, say } = setup([[["change_plan", { patch: LIVING }]], []]);
+  say("a living room");
+  await settle();
+  say("lovely");
+  await settle();
+  const [system, user] = requests[1]!.messages;
+  assert.equal(system!.content, requests[0]!.messages[0]!.content, "the cached part never changes");
+  assert.match(user!.content!, /"room:Living"/);
+  assert.match(user!.content!, /"a living room" -> added living room/);
+  assert.match(user!.content!, /NEW WORDS\n"lovely"$/);
+});
+
+test("the person stops a step, and the next words are heard", async () => {
+  const { transcript, builder, requests, reports, errors, settle, say } = setup(["hang", [["change_plan", { patch: LIVING }]]]);
+  say("a castle");
+  await new Promise((done) => setTimeout(done, 10));
+  assert.ok(builder.busy);
+  transcript.type("wait, just a living room", performance.now());
+  await settle();
+  assert.equal(requests.length, 2);
+  assert.equal(reports.length, 2);
+  assert.deepEqual(errors, []);
+});
+
+test("a network problem is told, and the plan and the loop go on", async () => {
+  const { store, reports, errors, settle, say } = setup([new Error("OpenRouter cannot be reached."), [["change_plan", { patch: LIVING }]]]);
+  say("a living room");
+  await settle();
+  assert.deepEqual(errors, ["OpenRouter cannot be reached."]);
+  assert.deepEqual(reports[0]!.failed, ["OpenRouter cannot be reached."]);
+  say("a living room please");
+  await settle();
+  assert.equal(store.plan!.rooms.length, 1);
+});
+
+test("a request the voice hands over with nothing left to do does not hurry the next one", async () => {
+  const { transcript, builder, requests, settle } = setup([]);
+  builder.ask();
+  await new Promise((done) => setTimeout(done, 550));
+  for (const word of ["Show", " me", " the", " size"]) {
+    transcript.add("person", word, performance.now());
+    await new Promise((done) => setTimeout(done, 30));
+  }
+  await settle();
+  assert.equal(requests.length, 1);
+});

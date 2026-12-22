@@ -1,0 +1,47 @@
+{
+  "name": "skyplandl",
+  "productName": "SkyPlanDL",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Talk, and a floor plan is built as you speak",
+  "license": "MIT",
+  "author": "The PlanDL contributors (https://plandl.org)",
+  "homepage": "https://github.com/plandl/skyplandl",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/plandl/skyplandl.git"
+  },
+  "type": "module",
+  "main": "dist/main.cjs",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "demo": "npm run build && electron . --demo",
+    "check": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\"",
+    "package": "npm run build && node scripts/package.mjs",
+    "check:app": "node scripts/check-app.mjs",
+    "check:voice": "node scripts/check-voice.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/keyring": "^2.1.3"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@plandl/3d": "^0.11.1",
+    "@plandl/core": "^0.11.1",
+    "@plandl/svg": "^0.11.1",
+    "@plandl/viewer": "^0.11.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0",
+    "typescript": "^7.1.2",
+    "ws": "^8.23.4"
+  }
+}
