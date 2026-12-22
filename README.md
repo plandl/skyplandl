@@ -31,6 +31,8 @@ To talk, you need an [OpenRouter](https://openrouter.ai) API key. The app asks f
 
 macOS asks once whether SkyPlanDL may use the microphone. Started with `npm start`, it is the terminal that macOS asks about. A new build of the app is a new app to macOS, so it may ask again for the microphone and for the key in the Keychain.
 
+Let the voice finish, or pause a moment after it stops: words said over it can lose their beginning, because the echo canceller takes them out with the voice.
+
 You can also type instead of talking, in the box beside the microphone.
 
 ## What is sent, and where
@@ -52,9 +54,9 @@ Your key is kept in the macOS Keychain. It is never written to a file or a log, 
 You pay OpenRouter directly, at its prices of December 2026:
 
 - the voice, $0.02 for each minute it is connected, so $1.20 an hour;
-- the builder, roughly half a cent for each phrase acted on.
+- the builder, roughly a cent for each sentence.
 
-In trials with recorded speech, steady talking came to $2 to $4 an hour. The app shows what the conversation has cost so far. The demo costs nothing.
+In trials with recorded speech, steady talking came to about $5 an hour. The app shows what the conversation has cost so far. The demo costs nothing.
 
 ## How it works
 
