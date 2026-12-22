@@ -3,9 +3,9 @@
 export const OPENROUTER = "https://openrouter.ai";
 export const REALTIME_PATH = "/api/alpha/realtime";
 
-/** Talks with the person. Billed for each minute it is connected. */
-export const VOICE_MODEL = "openai/gpt-live-1.2";
-export const VOICE_DOLLARS_PER_MINUTE = 0.05;
+/** Hears the person and speaks to them. Billed for each minute it is connected. */
+export const VOICE_MODEL = "meta/muse-realtime-voice-1.0";
+export const VOICE_DOLLARS_PER_MINUTE = 0.02;
 
 /** Changes the plan. */
 export const BUILDER_MODEL = "openai/gpt-6.1-terra";

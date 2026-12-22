@@ -109,14 +109,21 @@ test("a network problem is told, and the plan and the loop go on", async () => {
   assert.equal(store.plan!.rooms.length, 1);
 });
 
-test("a request the voice hands over with nothing left to do does not hurry the next one", async () => {
-  const { transcript, builder, requests, settle } = setup([]);
-  builder.ask();
-  await new Promise((done) => setTimeout(done, 550));
-  for (const word of ["Show", " me", " the", " size"]) {
-    transcript.add("person", word, performance.now());
-    await new Promise((done) => setTimeout(done, 30));
-  }
+test("after a pause, what was asked at length is compared with the plan, and what was forgotten is added", async () => {
+  const { store, requests, reports, settle, say } = setup([[["change_plan", { patch: LIVING }]], [["change_plan", { patch: { "plan:Home": { "room:Living": { sofa: { wall: "top", offset: 500, width: 2000 } } } } }]], []]);
+  say("a living room, five and a half metres by four, with a sofa");
   await settle();
-  assert.equal(requests.length, 1);
+  await new Promise((done) => setTimeout(done, 500));
+  await settle();
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1]!.messages.at(-1)), /CHECK.*five and a half metres by four, with a sofa/);
+  assert.match(store.text, /sofa/);
+  assert.equal(reports.length, 2);
+  store.undo();
+  assert.equal(store.plan, undefined, "undone together");
+  store.redo();
+  say("bigger");
+  await settle();
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal(requests.length, 3, "short words are not looked at twice");
 });

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, systemPreferences } from "electron";
-import type { FileResult, HistoryLine, KeyState, LiveCommand, MenuCommand } from "../shared/api.ts";
+import type { FileResult, KeyState, LiveCommand, MenuCommand } from "../shared/api.ts";
 import type { ModelRequest } from "../shared/model.ts";
 import { askModel } from "./builder-model.ts";
 import { OFFLINE, requestProblem } from "./errors.ts";
@@ -151,7 +151,7 @@ function listen(): void {
   });
   ipcMain.on("model:stop", (_, id: number) => asks.get(id)?.abort());
 
-  ipcMain.handle("live:start", async (_, history: HistoryLine[]) => {
+  ipcMain.handle("live:start", async () => {
     const key = await currentKey();
     if (!key) throw new Error("There is no API key yet.");
     // With a recording in the microphone's place (scripts/check-voice.mjs) there is nothing to allow.
@@ -159,7 +159,7 @@ function listen(): void {
       throw new Error("SkyPlanDL may not use the microphone. Allow it in System Settings, Privacy & Security, Microphone.");
     }
     live?.command({ type: "close" });
-    const session: LiveSession = new LiveSession(connectVoice(key, SERVER), history, (event) => {
+    const session: LiveSession = new LiveSession(connectVoice(key, SERVER), (event) => {
       // A session that was replaced says no more.
       if (live !== session) return;
       if (event.type === "closed") live = undefined;

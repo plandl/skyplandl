@@ -47,40 +47,33 @@ const director = new Director(viewer, {
   onRoom: (name) => {
     const size = sizeOf(store.plan, name);
     const said = `Now in the ${spoken(name)}${size ? `, ${size}` : ""}.`;
-    if (voice.on) voice.aloud(said, null);
+    if (voice.on) link.say(said);
     else transcript.reply(said, performance.now());
   },
-  onTourEnd: () => voice.aloud("That was the whole house. The walk goes on from here.", null)
+  onTourEnd: () => { if (voice.on) link.say("That was the whole house. The walk goes on from here."); }
 });
 
 const costs = { voice: 0, builder: 0 };
 let path: string | undefined;
 let problem: string | undefined;
-/** What was done, shown among what was said. */
 /** The model's last calls, for a look at what it does. They stay in the window's memory. */
 const calls: { at: number; name: string; args: string; result: string }[] = [];
+/** What was done, shown among what was said. */
 const deeds: { at: number; text: string; failed: boolean }[] = [];
 
 const voice = new VoiceSession(sky.live, {
-  onState: showState,
+  onState: (state) => {
+    if (state !== "listening") link.reset();
+    showState();
+  },
   onLevel: (level) => $("mic").style.setProperty("--level", String(Math.min(1, level * 6))),
-  onWords: (speaker, text, spokenAt) => {
-    const now = performance.now();
-    if (speaker === "person") latency.word(Math.min(now, spokenAt ?? now));
-    transcript.add(speaker, text, now);
-  },
-  onDelegated: (id) => {
-    link.delegated(id);
-    builder.ask();
-    // The words of the request may come after it.
-    setTimeout(() => link.flush(), 900);
-  },
+  onWords: (speaker, text) => transcript.add(speaker, text, performance.now()),
+  onSpeaking: (speaker, speaks) => link[speaker](speaks),
   onCost: (dollars) => { costs.voice = dollars; showCost(); },
-  onProblem: (message) => { problem = message; showState(); },
-  history: () => transcript.lines.map(({ speaker, text }) => ({ speaker, text }))
+  onProblem: (message) => { problem = message; showState(); }
 });
 
-const link = new VoiceLink({ aloud: (text, id) => voice.aloud(text, id), silent: (text, id) => voice.silent(text, id) }, () => builder.settled);
+const link = new VoiceLink((text) => voice.aloud(text), () => builder.settled);
 
 const builder = new Builder(store, transcript, model, {
   show: (command) => {
@@ -115,9 +108,9 @@ store.onChange(() => {
 });
 
 const begin = store.beginStep.bind(store);
-store.beginStep = (words) => { latency.begin(words); begin(words); };
+store.beginStep = (words, goOn) => { latency.begin(words); return begin(words, goOn); };
 transcript.onChange((speaker) => {
-  if (speaker === "person" && !voice.on) latency.word(performance.now());
+  if (speaker === "person") latency.word(performance.now());
   showLines();
 });
 
@@ -328,8 +321,6 @@ $("type").addEventListener("submit", (event) => {
   void sky.key.state().then(({ stored }) => {
     if (!stored) return askKey();
     transcript.type(text, performance.now());
-    // The voice reads it too, and may answer.
-    voice.silent(`The person typed: "${text.slice(0, 600)}". The builder is doing it.`, null);
   });
 });
 document.addEventListener("keydown", (event) => {

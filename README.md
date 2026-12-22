@@ -39,9 +39,9 @@ Everything goes to [OpenRouter](https://openrouter.ai/privacy), which passes it 
 
 | What | When | To |
 | --- | --- | --- |
-| The microphone's sound, and the last lines of the conversation when it reconnects | While the button is red and says Listening | OpenAI GPT-Live 1.2, the voice |
+| The microphone's sound | While the button is red and says Listening | Meta's Muse Realtime Voice 1.0, the voice |
 | The words said and typed, the plan, and what is on screen | After each phrase | OpenAI GPT-6.1 Terra, the builder |
-| Short facts about what was done | After each change | GPT-Live 1.2 |
+| Short facts about what was done, for the voice to say | When you stop speaking | Muse |
 
 Muted, no sound is sent. After two and a half minutes of silence, or 45 seconds muted, the voice disconnects by itself.
 
@@ -51,15 +51,15 @@ Your key is kept in the macOS Keychain. It is never written to a file or a log, 
 
 You pay OpenRouter directly, at its prices of December 2026:
 
-- the voice, $0.05 for each minute it is connected, so $3 an hour;
-- the builder, roughly a cent for each phrase acted on.
+- the voice, $0.02 for each minute it is connected, so $1.20 an hour;
+- the builder, roughly half a cent for each phrase acted on.
 
-Steady talking comes to an estimated $5 to $7 an hour. The app shows what the conversation has cost so far. The demo costs nothing.
+In trials with recorded speech, steady talking came to $2 to $4 an hour. The app shows what the conversation has cost so far. The demo costs nothing.
 
 ## How it works
 
 ```
-microphone ── GPT-Live ── words as they are said ──┐
+microphone ──── Muse ──── words as they are said ──┐
     ▲            ▲                                 ▼
  speaker         └── what was done ◄── engine ── GPT-6.1 Terra
                                          │    ◄── JSON Merge Patches
@@ -68,7 +68,7 @@ microphone ── GPT-Live ── words as they are said ──┐
                                                └── errors: back to the model
 ```
 
-GPT-Live hears and speaks. It has no tools, so it never holds up the plan: the engine reads the transcript as it comes, a clause at a time, and gives the new words to the builder model. The builder answers with small patches, one for each room or idea, and each is applied the moment it is complete.
+Muse writes down what you say while you say it, and speaks. It says only what the engine gives it once a change is made, so it cannot tell you of one that was not. The engine reads the transcript as it comes, a clause at a time, and gives the new words to the builder model. The builder answers with small patches, one for each room or idea, and each is applied the moment it is complete.
 
 Every patch goes through PlanDL's own compiler first. A plan with errors never replaces the one on the screen: the errors, which say what to change, go back to the model. When only a sofa does not fit, the room appears without it and the sofa is tried again.
 

@@ -1,7 +1,7 @@
 // The voice session as the window sees it: on, muted, asleep, off; what it costs; and when it goes to sleep by itself.
 
-import type { HistoryLine, LiveEvent, SkyApi } from "../shared/api.ts";
-import { VOICE_DOLLARS_PER_MINUTE } from "../shared/providers.ts";
+import type { LiveEvent, SkyApi } from "../shared/api.ts";
+import { SAMPLE_RATE, VOICE_DOLLARS_PER_MINUTE } from "../shared/providers.ts";
 import { Audio } from "./audio.ts";
 
 export type VoiceState = "off" | "connecting" | "listening" | "muted" | "asleep";
@@ -9,19 +9,21 @@ export type VoiceState = "off" | "connecting" | "listening" | "muted" | "asleep"
 export interface VoiceHost {
   onState(state: VoiceState): void;
   onLevel(level: number): void;
-  /** `spokenAt` is when the words ended, on the window's clock, when the voice tells. */
-  onWords(speaker: "person" | "voice", text: string, spokenAt?: number): void;
-  onDelegated(id: string): void;
+  onWords(speaker: "person" | "voice", text: string): void;
+  onSpeaking(speaker: "person" | "voice", speaks: boolean): void;
   onCost(dollars: number): void;
   onProblem(message: string): void;
-  history(): HistoryLine[];
 }
 
 /** Connected but silent costs as much as talking: after this long without a word it goes to sleep, ms. */
 export const SLEEP_AFTER = 150_000;
 export const SLEEP_MUTED_AFTER = 45_000;
-/** The person says this many words over the voice before it is cut off: "mm-hmm" does not stop it. */
-const CUTS_OFF = 2;
+/** What is said while it connects is kept and sent then, at most this many ms. */
+const EARLY = 15_000;
+/** The echo canceller takes the person's words out with the voice's while both speak, so the voice stops at once when
+    the microphone hears something: this loud, for this long, ms. What is left of the voice's own echo is quieter. */
+const HEARD = 0.03;
+const HEARD_FOR = 80;
 
 export class VoiceSession {
   private readonly api: SkyApi["live"];
@@ -29,11 +31,16 @@ export class VoiceSession {
   private audio: Audio | undefined;
   private now: VoiceState = "off";
   private lastWord = 0;
-  private overVoice = 0;
+  /** How long the microphone has heard something over the voice, ms. */
+  private over = 0;
+  private answering = false;
   private spent = 0;
   private current = 0;
-  /** When the first sound of this session was sent: the start of the session's timeline. */
+  /** When the session began: it costs by the minute from then. */
   private began: number | undefined;
+  private early: ArrayBuffer[] = [];
+  /** The voice was cut off: the rest of that answer is not played. */
+  private cut = false;
   private watch: ReturnType<typeof setInterval> | undefined;
 
   constructor(api: SkyApi["live"], host: VoiceHost) {
@@ -57,13 +64,21 @@ export class VoiceSession {
 
   async start(): Promise<void> {
     if (this.now !== "off" && this.now !== "asleep") return;
+    this.early = [];
     this.set("connecting");
     try {
-      await this.api.start(this.host.history());
+      await this.api.start();
       const audio = await Audio.open((pcm, level) => {
-        if (this.now !== "listening") return;
-        this.began ??= performance.now();
-        this.api.audio(pcm);
+        if (this.now === "connecting") {
+          this.early.push(pcm);
+          if (this.early.length * (pcm.byteLength / 2 / SAMPLE_RATE) * 1000 > EARLY) this.early.shift();
+        } else if (this.now === "listening") {
+          this.api.audio(pcm);
+          // The canceller leaves speech in shreds: a quiet moment takes back only half of a loud one.
+          const ms = (pcm.byteLength / 2 / SAMPLE_RATE) * 1000;
+          this.over = this.speaks ? Math.max(0, this.over + (level > HEARD ? ms : -ms / 2)) : 0;
+          if (this.over >= HEARD_FOR) this.hush();
+        } else return;
         this.host.onLevel(level);
       });
       // Stopped, or refused, while the microphone was opening.
@@ -80,6 +95,7 @@ export class VoiceSession {
     clearInterval(this.watch);
     this.audio?.close();
     this.audio = undefined;
+    this.count();
     this.began = undefined;
     this.spent += this.current;
     this.current = 0;
@@ -95,8 +111,10 @@ export class VoiceSession {
 
   mute(muted: boolean): void {
     if (!this.on) return;
-    this.api.send({ type: "mute", muted });
-    if (muted) this.audio?.hush();
+    if (muted) {
+      this.hush();
+      this.api.send({ type: "mute" });
+    }
     this.host.onLevel(0);
     this.lastWord = performance.now();
     this.set(muted ? "muted" : "listening");
@@ -108,49 +126,60 @@ export class VoiceSession {
     this.end(state);
   }
 
-  aloud(text: string, delegation: string | null): void {
-    if (this.on) this.api.send({ type: "aloud", text, delegation });
-  }
-
-  silent(text: string, delegation: string | null): void {
-    if (this.on) this.api.send({ type: "silent", text, delegation });
+  aloud(text: string): void {
+    if (this.now === "listening") this.api.send({ type: "aloud", text });
   }
 
   hush(): void {
+    if (this.answering) this.cut = true;
     this.audio?.hush();
+  }
+
+  /** The voice can be heard now. */
+  private get speaks(): boolean {
+    return (this.audio?.left ?? 0) > 0;
+  }
+
+  /** The provider tells what it costs now and then; between, the clock does. */
+  private count(told = 0): void {
+    const minutes = this.began === undefined ? 0 : (performance.now() - this.began) / 60_000;
+    this.current = Math.max(this.current, told, minutes * VOICE_DOLLARS_PER_MINUTE);
+    this.host.onCost(this.spent + this.current);
   }
 
   private event(event: LiveEvent): void {
     switch (event.type) {
       case "started":
         this.lastWord = performance.now();
-        this.began = undefined;
+        this.began = performance.now();
+        this.answering = false;
+        this.cut = false;
         this.set("listening");
+        for (const pcm of this.early) this.api.audio(pcm);
+        this.early = [];
         clearInterval(this.watch);
         this.watch = setInterval(() => {
+          this.count();
           const quiet = performance.now() - this.lastWord;
           if (quiet > (this.now === "muted" ? SLEEP_MUTED_AFTER : SLEEP_AFTER)) this.stop("asleep");
         }, 1000);
         break;
       case "audio":
-        if (this.now !== "muted") this.audio?.play(event.pcm);
+        if (this.now !== "muted" && !this.cut) this.audio?.play(event.pcm);
         break;
       case "words":
         this.lastWord = performance.now();
-        if (event.speaker === "person") {
-          if ((this.audio?.left ?? 0) > 0.1) {
-            this.overVoice += event.text.trim().split(/\s+/).filter(Boolean).length;
-            if (this.overVoice >= CUTS_OFF) this.audio?.hush();
-          } else this.overVoice = 0;
-        } else this.overVoice = 0;
-        this.host.onWords(event.speaker, event.text, event.endMs !== undefined && this.began !== undefined ? this.began + event.endMs : undefined);
+        this.host.onWords(event.speaker, event.text);
         break;
-      case "delegated":
-        this.host.onDelegated(event.id);
+      case "speaking":
+        if (event.speaker === "voice") {
+          this.answering = event.speaks;
+          if (event.speaks) this.cut = false;
+        } else if (event.speaks) this.hush();
+        this.host.onSpeaking(event.speaker, event.speaks);
         break;
-      case "seconds":
-        this.current = (event.seconds / 60) * VOICE_DOLLARS_PER_MINUTE;
-        this.host.onCost(this.spent + this.current);
+      case "cost":
+        this.count(event.dollars);
         break;
       case "closed":
         if (this.now === "off" || this.now === "asleep") return;

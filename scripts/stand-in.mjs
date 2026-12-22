@@ -1,4 +1,4 @@
-// A stand-in for OpenRouter on this computer: the text model over HTTP and GPT-Live over a WebSocket, as their protocols
+// A stand-in for OpenRouter on this computer: the text model over HTTP and Muse, the voice, over a WebSocket, as their protocols
 // have them, answering from the demo's script. It hears real sound but does not understand it: when it hears a sentence
 // begin, it tells the script's next sentence, word by word. So the microphone, the connection, the stream and the
 // playing of the voice are tried for real, and speech recognition and the models are not.
@@ -22,7 +22,7 @@ function tone() {
 
 export async function standIn(turns, { word = 330 } = {}) {
   const model = new SimulatedModel({ first: 700, each: 350 });
-  const seen = { requests: 0, heardMs: 0, sentences: 0, commentary: [], silent: 0, problems: [], muted: [] };
+  const seen = { requests: 0, heardMs: 0, sentences: 0, told: [], problems: [] };
 
   const http = createServer((request, response) => {
     if (request.headers.authorization !== KEY) return response.writeHead(401).end("{}");
@@ -54,32 +54,30 @@ export async function standIn(turns, { word = 330 } = {}) {
   });
 
   new WebSocketServer({ server: http, path: "/api/alpha/realtime" }).on("connection", (socket, request) => {
-    if (request.headers.authorization !== KEY || !request.url.includes("gpt-live-1.2")) seen.problems.push("wrong key or model");
+    if (request.headers.authorization !== KEY || !request.url.includes("muse-realtime-voice")) seen.problems.push("wrong key or model");
     const tell = (event) => socket.readyState === 1 && socket.send(JSON.stringify(event));
     let quiet = PAUSE;
     let turn = -1;
     let ms = 0;
-    let delegated = 0;
     const speak = async () => {
       turn += 1;
       const said = turns[turn];
       if (!said) return;
       seen.sentences += 1;
       model.expect(said);
-      const began = ms;
-      for (const [index, one] of said.says.split(" ").entries()) {
-        tell({ type: "session.input_transcript.delta", delta: ` ${one}`, start_ms: began + index * word, end_ms: began + (index + 1) * word });
+      tell({ type: "input_audio_buffer.speech_started" });
+      for (const one of said.says.split(" ")) {
+        tell({ type: "conversation.item.input_audio_transcription.delta", delta: ` ${one}` });
         await new Promise((done) => setTimeout(done, word));
       }
-      delegated += 1;
-      tell({ type: "session.delegation.created", offset_ms: ms, delegation: { id: `item_${delegated}`, type: "client", target: "client" } });
+      tell({ type: "input_audio_buffer.speech_stopped" });
     };
     socket.on("message", (data) => {
       const event = JSON.parse(String(data));
-      if (event.type === "session.start") {
-        if (event.session?.audio?.format?.rate !== RATE) seen.problems.push("wrong sample rate");
-        tell({ type: "session.started", session: { id: "sess_1" } });
-      } else if (event.type === "session.input_audio.append") {
+      if (event.type === "session.update") {
+        if (event.session?.audio?.input?.turn_detection?.create_response !== false) seen.problems.push("the voice may answer by itself");
+        tell({ type: "session.updated", session: {} });
+      } else if (event.type === "input_audio_buffer.append") {
         const bytes = Buffer.from(event.audio, "base64");
         const samples = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
         const length = (samples.length / RATE) * 1000;
@@ -91,14 +89,14 @@ export async function standIn(turns, { word = 330 } = {}) {
           if (quiet >= PAUSE) void speak();
           quiet = 0;
         }
-      } else if (event.type === "session.commentary.append") {
-        seen.commentary.push(event.content);
-        tell({ type: "session.output_transcript.delta", delta: `${turns[turn]?.voice ?? event.content} ` });
-        tell({ type: "session.output_audio.delta", delta: tone() });
-        tell({ type: "session.usage.updated", usage: { seconds: ms / 1000 } });
-      } else if (event.type === "session.thinking.append") seen.silent += 1;
-      else if (event.type.startsWith("session.input_audio.")) seen.muted.push(event.type);
-      else if (event.type === "session.close") tell({ type: "session.closed", usage: { seconds: ms / 1000 }, reason: "client_closed" });
+      } else if (event.type === "conversation.item.create") seen.told.push(event.item.content[0].text);
+      else if (event.type === "response.create") {
+        tell({ type: "response.created" });
+        tell({ type: "response.output_audio_transcript.delta", delta: turns[turn]?.voice ?? seen.told.at(-1) });
+        tell({ type: "response.output_audio.delta", delta: tone() });
+        tell({ type: "response.done" });
+        tell({ type: "openrouter.session.cost", cost_dollars: (ms / 60_000) * 0.02 });
+      } else if (event.type === "response.cancel") tell({ type: "response.done" });
       else seen.problems.push(`unknown event ${event.type}`);
     });
   });
