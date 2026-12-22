@@ -33,7 +33,7 @@ export interface BuilderHost {
   isRoom(words: string): boolean;
   /** What is on screen, for the model. */
   view(): string;
-  /** What the person has picked on the plan, or is moving, for the model. */
+  /** What the person has selected on the plan, or is moving, for the model. */
   picked?(): string | undefined;
   file(action: "save" | "open" | "new"): Promise<string>;
   onState(state: BuilderState): void;
@@ -79,6 +79,8 @@ export class Builder {
   private running: AbortController | undefined;
   /** Said since the last pause, and not yet compared with the plan. */
   private unreviewed = "";
+  /** What was selected when that was said: "this" in it is not what is selected later. */
+  private meant: string | undefined;
   private readonly recent: { text: string; step: number }[] = [];
 
   constructor(store: PlanStore, transcript: Transcript, model: ModelClient, host: BuilderHost, options: BuilderOptions = {}) {
@@ -143,6 +145,8 @@ export class Builder {
     const words = review ? this.unreviewed : this.transcript.take();
     if (review) this.unreviewed = "";
     if (words === "") return;
+    const selected = review ? this.meant : this.host.picked?.();
+    if (!review) this.meant = selected ?? (this.unreviewed === "" ? undefined : this.meant);
     const controller = new AbortController();
     this.running = controller;
     this.host.onState("building");
@@ -152,7 +156,7 @@ export class Builder {
     const goesOn = this.store.beginStep(words, review);
     const step = this.store.stepId;
     try {
-      if (review || !this.quick(words, report)) await this.step(words, report, controller.signal, review);
+      if (review || !this.quick(words, report)) await this.step(words, report, controller.signal, review, selected);
       if (!review && !report.quick && !controller.signal.aborted) this.unreviewed = `${this.unreviewed} ${report.heard}`.trim();
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -163,7 +167,7 @@ export class Builder {
     }
     this.store.endStep();
     if (!report.quick) report.done.unshift(...describeChanges(changesOf(before, this.store.json), before, this.store.json, this.store.plan, planBefore));
-    if (!review || report.done.length + report.failed.length > 0) this.remember(report, controller.signal.aborted, step, goesOn);
+    if (!review || report.done.length + report.failed.length > 0) this.remember(report, controller.signal.aborted, step, goesOn, review ? undefined : selected);
     this.running = undefined;
     // The words that came meanwhile first: the voice reports when all is done.
     this.schedule();
@@ -171,14 +175,14 @@ export class Builder {
     this.host.onState("idle");
   }
 
-  private remember({ heard, done, failed }: StepReport, stopped: boolean, step: number, goesOn: boolean): void {
+  private remember({ heard, done, failed }: StepReport, stopped: boolean, step: number, goesOn: boolean, selected: string | undefined): void {
     const what = [...done, ...failed.map((one) => `could not: ${one}`), ...(stopped ? ["stopped by the person"] : [])];
     const last = this.recent.findLast((one) => one.step === step);
     if (goesOn && last) {
       last.text += `; then ${what.join("; ")}`;
       return;
     }
-    this.note(`"${heard}" -> ${what.join("; ") || "nothing"}`, step);
+    this.note(`"${heard}"${selected ? ` (selected: ${selected.split(" (")[0]})` : ""} -> ${what.join("; ") || "nothing"}`, step);
   }
 
   /** What was done lately, with how many steps back each change is. */
@@ -207,9 +211,8 @@ export class Builder {
     return true;
   }
 
-  private context(words: string, review: boolean): string {
+  private context(words: string, review: boolean, selected: string | undefined): string {
     const { plan } = this.store;
-    const picked = this.host.picked?.();
     this.store.seen();
     const warnings = plan?.diagnostics.filter(({ severity }) => severity === "warning") ?? [];
     return [
@@ -217,15 +220,15 @@ export class Builder {
       `ROOMS\n${roomLines(plan)}`,
       warnings.length > 0 ? `CHECKER'S WARNINGS (a plan still being described has some)\n${warnings.slice(0, NOTES).map((one) => `- ${diagnosticLine(one)}`).join("\n")}` : "",
       `ON SCREEN: ${this.host.view()}`,
-      picked ? `PICKED BY HAND: ${picked}` : "",
+      selected ? `SELECTED: ${selected}` : "",
       this.recent.length > 0 ? `DONE RECENTLY (what was said -> what was done; each that changed the plan is a step for undo, the last is 1)\n${this.steps()}` : "",
       `CONVERSATION SO FAR\n${this.transcript.recent()}`,
       review ? `CHECK\nThe person has paused. They said: "${words}"\n${REVIEW}` : `NEW WORDS\n"${words}"`
     ].filter(Boolean).join("\n\n");
   }
 
-  private async step(words: string, report: StepReport, signal: AbortSignal, review: boolean): Promise<void> {
-    const messages: Message[] = [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: this.context(words, review) }];
+  private async step(words: string, report: StepReport, signal: AbortSignal, review: boolean, selected: string | undefined): Promise<void> {
+    const messages: Message[] = [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: this.context(words, review, selected) }];
     let mended = false;
     for (let round = 0; round < ROUNDS; round += 1) {
       const calls: ToolCall[] = [];
@@ -269,7 +272,9 @@ export class Builder {
       const more = this.transcript.take();
       if (more) {
         report.heard += ` ${more}`;
-        messages.push({ role: "user", content: `The person has gone on. NEW WORDS\n"${more}"` });
+        const now = this.host.picked?.();
+        this.meant = now ?? this.meant;
+        messages.push({ role: "user", content: `The person has gone on.${now ? ` SELECTED: ${now}` : " Nothing is selected."} NEW WORDS\n"${more}"` });
       }
     }
   }

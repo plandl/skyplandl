@@ -11,7 +11,7 @@ import type { ModelClient, ModelRequest } from "../src/shared/model.ts";
 type Reply = [name: string, args: Json][] | Error | "hang";
 
 /** A builder whose model gives the replies in turn. */
-function setup(replies: Reply[]) {
+function setup(replies: Reply[], picked?: () => string | undefined) {
   const store = new PlanStore();
   const transcript = new Transcript();
   const requests: ModelRequest[] = [];
@@ -31,6 +31,7 @@ function setup(replies: Reply[]) {
     show: ({ view }) => ({ ok: true, said: `showing ${view}` }),
     isRoom: () => false,
     view: () => "the plan, 2D",
+    ...(picked ? { picked } : {}),
     file: async (action) => `did ${action}`,
     onState: () => {},
     onReport: (report) => reports.push(report),
@@ -151,4 +152,25 @@ test("what is moved by hand while the model writes stays, and the model is told"
   assert.deepEqual(store.undo(), ["a sofa"]);
   assert.deepEqual(store.undo(), ["wall"]);
   assert.deepEqual(store.undo(), ["a sofa"]);
+});
+
+test("the model is told what is selected, also when it changes while it works, and what \"this\" was when it was said", async () => {
+  let selected: string | undefined = "/plan:House/room:Living (the living room)";
+  let went = false;
+  const { requests, settle, say } = setup([[["change_plan", { patch: LIVING }], ["change_plan", { patch: sofa(3000) }]], [["change_plan", { patch: sofa(500) }]], []], () => {
+    // Read once at the start of the step: then they click the sofa and go on talking.
+    if (!went) { went = true; selected = "/plan:House/room:Living/sofa (the sofa)"; say("and turn this one round to the window please"); return "/plan:House/room:Living (the living room)"; }
+    return selected;
+  });
+  say("put a sofa in this one");
+  await settle();
+  const asked = (index: number): string => requests[index]!.messages.findLast(({ role }) => role === "user")!.content!;
+  assert.match(asked(0), /^SELECTED: \/plan:House\/room:Living \(the living room\)$/m);
+  assert.match(asked(1), /gone on\. SELECTED: .*sofa/);
+  selected = undefined;
+  say("thanks");
+  await settle();
+  const last = asked(requests.length - 1);
+  assert.doesNotMatch(last, /^SELECTED/m);
+  assert.match(last, /\(selected: \/plan:House\/room:Living\) ->/);
 });

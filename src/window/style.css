@@ -101,6 +101,8 @@ main { display: grid; grid-template-columns: var(--talk) minmax(0, 1fr); height:
 .marks > .line { fill: none; stroke-width: 3; }
 .marks > .over { stroke-opacity: 0.75; }
 .marks > .held { stroke-width: 2.5; }
+.marks > .end { fill: #fff; stroke-width: 1.5; }
+.marks > .end.on { fill: var(--mark); stroke: #fff; }
 .marks > .knob { fill: #fff; stroke-width: 2; }
 .grip circle { fill: #fff; stroke: #0000002e; stroke-width: 1; }
 .grip path { stroke: #57606c; stroke-width: 1.2; }
@@ -152,6 +154,12 @@ main { display: grid; grid-template-columns: var(--talk) minmax(0, 1fr); height:
 .composer:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--sky) 45%, transparent), 0 8px 24px rgb(0 0 0 / 0.08); }
 [data-voice="listening"] .composer { box-shadow: 0 0 0 1.5px var(--sky), 0 8px 28px color-mix(in srgb, var(--sky) 18%, transparent); }
 #type { margin: 0; }
+.selected { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: calc(100% - 20px); margin: 10px 10px 0; padding: 0 3px 0 8px; height: 26px; border-radius: 8px; background: var(--sky-wash); color: var(--sky); font-size: 12.5px; font-weight: 500; }
+.selected > svg { flex: none; width: 14px; height: 14px; }
+.selected span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selected button { display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0; border-radius: 6px; }
+.selected button:hover { background: var(--hover); }
+.selected button svg { width: 14px; height: 14px; }
 #text { display: block; width: 100%; max-height: 132px; padding: 14px 16px 4px; border: 0; outline: 0; resize: none; background: none; line-height: 1.45; field-sizing: content; }
 #text::placeholder { color: var(--ink-3); }
 .controls { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }

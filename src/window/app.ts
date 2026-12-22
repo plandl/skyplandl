@@ -61,6 +61,11 @@ const editor = new Editor($("plan"), {
     builder.moved(what, step);
     deeds.push({ at: performance.now(), text: `You ${what}`, failed: false });
     showLines();
+  },
+  selected: (name) => {
+    $("selected").hidden = name === undefined;
+    $("selected-name").textContent = name ? sentence(name.replace(/^the /, "")) : "";
+    text.placeholder = name ? "Say what to do with it" : "Describe a room, or a change";
   }
 });
 
@@ -414,6 +419,7 @@ const PRESSED: Record<string, () => void> = {
   redo: () => undo(false),
   stop,
   fold,
+  unselect: () => void editor.cancel(),
   send: () => void send(text.value),
   "key-cancel": () => keyDialog.close(),
   "key-forget": () => void sky.key.forget().then(() => keyDialog.close(), (error: unknown) => { $("key-problem").textContent = String(error); })

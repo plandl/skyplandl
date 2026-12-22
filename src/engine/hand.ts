@@ -1,6 +1,7 @@
 // Moving things by hand: what can be moved, the patch that moves it, and how such a move and a patch the model was still
 // writing go together. Only places change here: a grid line's; where on which wall a door, a window or a piece of
-// furniture stands; and on the land (hand-plot.ts) its corners and edges, the buildings, the gates and the garden.
+// furniture stands; how wide a window is; and on the land (hand-plot.ts) its corners and edges, the buildings, the gates
+// and the garden.
 // Nothing is added or removed, and a door goes on joining the same two rooms.
 
 import { formatPlan, mergePatch, resolveSource } from "@plandl/core";
@@ -22,6 +23,15 @@ export interface Placed {
   keys: string[];
   item: ResolvedFurniture | ResolvedOpening;
 }
+
+/** A room or another space, with the keys to it. */
+export interface Space {
+  keys: string[];
+  room: ResolvedRoom;
+}
+
+/** The low x or y end of a window, or the high one. */
+export type End = "low" | "high";
 
 /** A grid line, by its axis and its index among the resolved ones. */
 export interface GridLine {
@@ -114,6 +124,8 @@ const STEP = 50;
 const SNAP = 90;
 /** Two grid lines come no nearer to each other than this, mm, unless they already are. */
 const APART = 300;
+/** The narrowest a window is made by hand, mm. */
+const NARROW = 300;
 /** A door's or a window's usual distance from the corner, mm. */
 const JAMB = 100;
 /** Pieces no further apart than this, mm, are one run and stay together when their wall changes. */
@@ -177,6 +189,19 @@ export function placedIn({ plan, key: top }: House, json: Json): Placed[] {
     });
   }
   return placed;
+}
+
+/** The rooms, terraces, stairs and voids with the keys to each in the plan's JSON. */
+export function spacesIn({ plan, key: top }: House, json: Json): Space[] {
+  return spaces(plan).flatMap((room) => {
+    const place = room.storey === undefined ? [top] : [top, `storey:${room.storey}`];
+    for (const at of [place, [top]]) {
+      const inside = read(json, at);
+      const key = isObject(inside) && ["room", "terrace", "stair", "void"].map((kind) => `${kind}:${room.name}`).find((one) => one in inside);
+      if (key) return [{ keys: [...at, key], room }];
+    }
+    return [];
+  });
 }
 
 export const sameKeys = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((key, index) => key === b[index]);
@@ -367,6 +392,62 @@ function onSide(house: House, json: Json, held: Placed, side: Side, target: Poin
   return best;
 }
 
+/** The two ends of a door or a window along its wall, the low one first. */
+export function endsOf({ start, end, side }: ResolvedOpening): Record<End, Point> {
+  const along = runsAlong(side as Side);
+  return start[along] <= end[along] ? { low: start, high: end } : { low: end, high: start };
+}
+
+/** Moves one end of a window to `target`, or as near as its wall and what is beside it let it. The other end stays. */
+export function resizeWindow(house: House, json: Json, keys: readonly string[], end: End, target: Point): Move | undefined {
+  const held = findPlaced(house, json, keys);
+  if (!held || held.item.type !== "WINDOW") return undefined;
+  const item = held.item as ResolvedOpening;
+  const room = spaces(house.plan).find((one) => one.name === item.room && one.storey === item.storey);
+  if (!room) return undefined;
+  const side = item.side as Side;
+  const along = runsAlong(side);
+  const length = wallLength(room, side);
+  const ends = endsOf(item);
+  const [low, high] = [item.offset, item.offset + item.width];
+  const from = end === "low" ? low : high;
+  // The doors set into it stay where they are, in the window.
+  const doors = placedIn(house, json).flatMap(({ kind, item: door }) => (kind === "opening" && (door as ResolvedOpening).inWindow === item.location.line ? [door] : []));
+  const least = end === "low" ? Math.min(high - Math.min(NARROW, item.width), ...doors.map(({ offset }) => offset)) : Math.max(low + Math.min(NARROW, item.width), ...doors.map(({ offset, width }) => offset + width));
+  const [first, last] = end === "low" ? [0, least] : [least, length];
+  const still = ends[end === "low" ? "high" : "low"];
+
+  const at = (edge: number): Move | undefined => {
+    const place: Json = { offset: end === "low" ? edge : low, width: end === "low" ? high - edge : edge - low };
+    if ("at" in (read(json, keys) as Json)) place.at = null;
+    const move = resolved(json, written(keys, place), [{ kind: "placed", keys: [...keys], place }]);
+    const after = move && houseIn(move, house);
+    const now = after && (findPlaced(after, move.json, keys)?.item as ResolvedOpening | undefined);
+    if (!now) return undefined;
+    const stands = endsOf(now)[end === "low" ? "high" : "low"];
+    if (Math.hypot(stands.x - still.x, stands.y - still.y) > 1) return undefined;
+    const wrong = (plan: ResolvedPlan): number => plan.diagnostics.filter(({ code }) => WRONG.has(code)).length;
+    return wrong(after.plan) > wrong(house.plan) ? undefined : move;
+  };
+
+  const asked = clamp(from + target[along] - ends[end][along], first, last);
+  const usual = [JAMB, length - JAMB].find((one) => Math.abs(one - asked) <= SNAP && one >= first && one <= last);
+  // The width is what comes out round.
+  const to = Math.round(usual ?? clamp(end === "low" ? high - round(high - asked) : low + round(asked - low), first, last));
+  if (to === from) return undefined;
+  const whole = at(to);
+  if (whole) return whole;
+  let [fits, not] = [0, Math.ceil(Math.abs(to - from) / STEP)];
+  let best: Move | undefined;
+  while (not - fits > 1) {
+    const middle = Math.floor((fits + not) / 2);
+    const move = at(Math.round(from + Math.sign(to - from) * middle * STEP));
+    if (move) [best, fits] = [move, middle];
+    else not = middle;
+  }
+  return best;
+}
+
 export function mergeDeep(a: Json, b: Json): Json {
   const both = { ...a };
   for (const [key, value] of Object.entries(b)) both[key] = isObject(value) && isObject(both[key]) ? mergeDeep(both[key], value) : value;
@@ -541,7 +622,7 @@ export function reconcile(patch: Json, edits: readonly HandEdit[], json: Json): 
     if (edit.kind === "placed") {
       const now = read(json, edit.keys);
       if (!isObject(now)) continue;
-      for (const key of PLACE) {
+      for (const key of "width" in edit.place ? [...PLACE, "width"] : PLACE) {
         if (!(key in object)) continue;
         if (JSON.stringify(object[key]) !== JSON.stringify(now[key] ?? null)) kept.add(pointer);
         object[key] = now[key] ?? null;

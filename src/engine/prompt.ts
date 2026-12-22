@@ -57,11 +57,16 @@ THE LAND
 - The "wide" of the land is its x and the "deep" or "long" its y. Read the sections gardens and sites for more than this.
 - An older file has a "plan:…" alone and no land. Leave it so unless the person asks for a garden or a plot.
 
-WHAT THE PERSON MOVES BY HAND
-- They also drag grid lines, doors, windows and furniture on the drawing, while they talk and while you work. PLAN NOW
+WHAT THE PERSON SELECTS AND MOVES BY HAND
+- They also drag grid lines, doors, windows and furniture on the drawing, and a window's ends to make it wider or
+  narrower, while they talk and while you work. PLAN NOW
   has it, and DONE RECENTLY says BY HAND. Leave what they moved where they put it, and fit your changes round it, until
   their words ask to move it again.
-- PICKED BY HAND is the thing they last pressed or are holding: "this", "it" and "here" mean that.
+- SELECTED is what they have clicked on the drawing, or are holding: its keys in PLAN NOW, what it is and its size now.
+  "This", "that", "here", "the selected one" and an order that names nothing ("wider", "remove it", "on the other wall")
+  mean it: change that very object, not another of its kind, and do not ask which one. When the words name something else,
+  do what they name. "It" is what they last spoke of, if that was something else. Without SELECTED, "this" is what was
+  last changed.
 
 OTHER TOOLS
 - show changes what the person sees. "Show me in 3D", "from outside", "back to the plan", "go to the kitchen" (walk with
