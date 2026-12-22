@@ -3,10 +3,7 @@
 
 use std::sync::Mutex;
 
-use block2::RcBlock;
 use futures_util::{SinkExt, StreamExt};
-use objc2::runtime::AnyObject;
-use objc2::{class, msg_send};
 use serde_json::{Value, json};
 use tauri::WebviewWindow;
 use tokio::sync::oneshot;
@@ -40,8 +37,18 @@ async fn evaluate(window: &WebviewWindow, js: &str) -> Option<String> {
     told.await.ok()
 }
 
+/// Pictures are taken on macOS only.
+#[cfg(not(target_os = "macos"))]
+async fn picture(_: &WebviewWindow) -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "macos")]
 async fn picture(window: &WebviewWindow) -> Option<String> {
     use base64::Engine;
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
     let (tell, told) = oneshot::channel();
     let tell = Mutex::new(Some(tell));
     window
