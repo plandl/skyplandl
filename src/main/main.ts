@@ -145,6 +145,7 @@ function listen(): void {
     asks.set(id, controller);
     try {
       await askModel({ messages: request.messages, tools: request.tools }, (event) => send("model:event", id, event), { key, session: conversation, signal: controller.signal, server: SERVER, effort: EFFORT });
+      send("model:event", id, { type: "end" });
     } finally {
       asks.delete(id);
     }
