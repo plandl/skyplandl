@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::json;
 use tauri::utils::config::{BackgroundThrottlingPolicy, WindowEffectsConfig};
 use tauri::window::{Color, Effect, EffectState};
-use tauri::{AppHandle, Emitter, LogicalPosition, Manager, RunEvent, State, TitleBarStyle, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, TitleBarStyle, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// The window has a plan that is not saved.
@@ -33,6 +33,8 @@ struct Waiting(Mutex<Option<Vec<files::FileResult>>>);
 fn window_document(title: &str, unsaved: bool, window: WebviewWindow, state: State<'_, Unsaved>) {
     state.0.store(unsaved, Ordering::Relaxed);
     drop(window.set_title(title));
+    #[cfg(target_os = "macos")]
+    place_buttons(&window);
 }
 
 /// The window listens now: from here on files are told to it as they are opened.
@@ -95,7 +97,6 @@ fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let window = window
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(LogicalPosition::new(18.0, 24.0))
         .transparent(true)
         .background_color(Color(0, 0, 0, 0))
         .effects(WindowEffectsConfig { effects: vec![Effect::Sidebar], state: Some(EffectState::FollowsWindowActiveState), ..Default::default() });
@@ -105,7 +106,70 @@ fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     #[cfg(target_os = "macos")]
     window.with_webview(keep_awake)?;
     window.show()?;
+    #[cfg(target_os = "macos")]
+    place_buttons(&window);
     Ok(window)
+}
+
+/// The close, minimise and zoom buttons in line with the others in the bar, which is 52 points high. macOS puts them back
+/// when the window changes its size, its title or its look, so they are placed after each; Tauri's own setting for this
+/// left them where macOS had them.
+#[cfg(target_os = "macos")]
+fn place_buttons(window: &WebviewWindow) {
+    use objc2::encode::{Encode, Encoding};
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    const BAR: f64 = 52.0;
+    const LEFT: f64 = 18.0;
+    const APART: f64 = 23.0;
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Pair(f64, f64);
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect(Pair, Pair);
+    // SAFETY: these are AppKit's NSPoint (or NSSize) and NSRect, by their layout and their names.
+    unsafe impl Encode for Pair {
+        const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+    }
+    unsafe impl Encode for Rect {
+        const ENCODING: Encoding = Encoding::Struct("CGRect", &[Pair::ENCODING, Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING])]);
+    }
+    let place = {
+        let window = window.clone();
+        move || {
+            // In full screen the buttons are in a bar of the system's own.
+            if window.is_fullscreen().unwrap_or(false) {
+                return;
+            }
+            let Ok(native) = window.ns_window() else { return };
+            let native = native.cast::<AnyObject>();
+            // SAFETY: Tauri gives the window's own NSWindow, and this runs on the main thread. Views that are not there are left.
+            unsafe {
+                for index in 0..3_usize {
+                    let button: *mut AnyObject = msg_send![native, standardWindowButton: index];
+                    if button.is_null() {
+                        continue;
+                    }
+                    let bar: *mut AnyObject = msg_send![button, superview];
+                    let holder: *mut AnyObject = if bar.is_null() { bar } else { msg_send![bar, superview] };
+                    if holder.is_null() {
+                        continue;
+                    }
+                    let whole: Rect = msg_send![native, frame];
+                    let mut frame: Rect = msg_send![holder, frame];
+                    frame.0.1 = whole.1.1 - BAR;
+                    frame.1.1 = BAR;
+                    let _: () = msg_send![holder, setFrame: frame];
+                    let own: Rect = msg_send![button, frame];
+                    #[allow(clippy::cast_precision_loss)]
+                    let at = Pair(LEFT + APART * index as f64, (BAR - own.1.1) / 2.0);
+                    let _: () = msg_send![button, setFrameOrigin: at];
+                }
+            }
+        }
+    };
+    drop(window.run_on_main_thread(place));
 }
 
 /// Covered by another window, a page counts as hidden and WebKit lets its timers run once a second: the plan would stop
@@ -160,6 +224,10 @@ fn main() {
                 api.prevent_close();
                 let closing = window.clone();
                 may_lose(window.app_handle(), move |_| drop(closing.destroy()));
+            }
+            #[cfg(target_os = "macos")]
+            if let (WindowEvent::Resized(_) | WindowEvent::Focused(_) | WindowEvent::ThemeChanged(_), Some(window)) = (event, window.app_handle().get_webview_window(window.label())) {
+                place_buttons(&window);
             }
         })
         .setup(|app| {
