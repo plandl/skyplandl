@@ -174,3 +174,31 @@ test("the model is told what is selected, also when it changes while it works, a
   assert.doesNotMatch(last, /^SELECTED/m);
   assert.match(last, /\(selected: \/plan:House\/room:Living\) ->/);
 });
+
+test("a home that is half described is not said to lack a bathroom or a place to eat, whichever room the open kitchen is written in", async () => {
+  const bedroom = (x: number): Json => ({ type: "bedroom", x: [x, x + 1], y: [2, 3], window: { wall: "top", offset: 1200, width: 1400 } });
+  for (const merged of ["Living", "Kitchen"]) {
+    const joins = (name: string): Json => (name === merged ? { merge: [name === "Living" ? "Kitchen" : "Living"] } : {});
+    const home: Json = {
+      "plan:House": {
+        grid: { lines_x: [5000, 8500, 12000], lines_y: [4500, 6000, 10000] },
+        "room:Living": { type: "living", x: [0, 1], y: [0, 1], ...joins("Living"), sofa: { wall: "left", offset: 1000, width: 2000 } },
+        "room:Kitchen": { type: "kitchen", x: [1, 2], y: [0, 1], ...joins("Kitchen"), sink: { wall: "right", offset: 600, width: 800 } },
+        "room:Hall": { type: "circulation", x: [0, 3], y: [1, 2] },
+        "room:Bed1": bedroom(0),
+        "room:Bed2": bedroom(1),
+        "room:Bed3": bedroom(2)
+      }
+    };
+    const { store, requests, settle, say } = setup([[["change_plan", { patch: home }]]]);
+    say("three bedrooms");
+    await settle();
+    const codes = store.plan!.diagnostics.map(({ code }) => code);
+    assert.ok(codes.includes("FEW_BATHROOMS") && codes.includes("NO_DINING_PLACE"), `the checker says so: ${codes.join(" ")}`);
+    say("and");
+    await settle();
+    const told = requests.at(-1)!.messages.at(-1)!.content!;
+    assert.match(told, /CHECKER'S WARNINGS[\s\S]*Bed1 has no bed/, "what a room lacks is told");
+    assert.doesNotMatch(told, /no bathroom|nowhere indoors to eat/);
+  }
+});
