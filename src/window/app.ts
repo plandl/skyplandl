@@ -423,15 +423,15 @@ const dollars = (amount: number): string => `$${Number.isInteger(amount) ? amoun
 const VOICE_HOUR = `${dollars(VOICE_DOLLARS_PER_MINUTE * 60)} an hour`;
 
 function showModels({ chosen, models, problem: wrong }: Choices): void {
-  const now = models.find(({ id }) => id === chosen);
+  const now = models.find(({ key }) => key === chosen);
   const held = $("models").contains(document.activeElement);
-  $("models").replaceChildren(...models.map(({ id, name, maker, words, hour }) => {
+  $("models").replaceChildren(...models.map(({ key, name, words, hour }) => {
     const row = document.createElement("label");
     row.className = "model";
     const input = document.createElement("input");
-    Object.assign(input, { type: "radio", name: "model", value: id, checked: id === chosen });
+    Object.assign(input, { type: "radio", name: "model", value: key, checked: key === chosen });
     input.addEventListener("change", () => {
-      sky.models.choose(id).then(showModels, (error: unknown) => {
+      sky.models.choose(key).then(showModels, (error: unknown) => {
         void sky.models.state().then((choices) => showModels({ ...choices, problem: String(error) }));
       });
     });
@@ -439,11 +439,11 @@ function showModels({ chosen, models, problem: wrong }: Choices): void {
     const title = document.createElement("b");
     title.textContent = name;
     const more = document.createElement("small");
-    more.textContent = `By ${maker}. ${words}`;
+    more.textContent = words;
     about.append(title, more);
     const cost = document.createElement("span");
     cost.className = "hour";
-    cost.textContent = hour === null ? "" : `about ${dollars(hour)} an hour`;
+    cost.textContent = `about ${dollars(hour)} an hour`;
     row.append(input, about, cost);
     return row;
   }));
@@ -451,7 +451,7 @@ function showModels({ chosen, models, problem: wrong }: Choices): void {
   if (held) $("models").querySelector<HTMLInputElement>("input:checked")?.focus();
   $("voice-hour").textContent = VOICE_HOUR;
   $("maker").textContent = now?.maker ?? "the model's maker";
-  $("hour").textContent = now?.hour ? `Steady talking costs about ${dollars(now.hour)} an hour.` : `The voice costs ${VOICE_HOUR}, and drawing comes on top.`;
+  $("hour").textContent = now ? `Steady talking costs about ${dollars(now.hour)} an hour, the voice included.` : "";
   $("model-problem").textContent = wrong ?? "";
 }
 

@@ -66,7 +66,7 @@ Let the voice finish, or pause a moment after it stops: words said over it can l
 
 You can also type instead of talking, in the box beside the microphone.
 
-**Choose the model that draws** in Settings (⌘, or Ctrl+,), next to the key. It holds from your next words and is remembered. The voice is always Muse: in our trials no other wrote down the words while they were being said.
+**Choose the model that draws** in Settings (⌘, or Ctrl+,), next to the key. Each says what an hour costs and what to expect: the cheapest make mistakes. It holds from your next words and is remembered. The voice is always Muse: in our trials no other wrote down the words while they were being said.
 
 ## Move things yourself
 
@@ -97,7 +97,7 @@ You pay OpenRouter directly, at its prices of December 2026:
 - the voice, $0.02 for each minute it is connected, so $1.20 an hour;
 - the builder, the model that draws, by what it reads and writes.
 
-In trials with recorded speech, steady talking came to about $5 an hour with the default builder. The app shows what the conversation has cost so far. The demo costs nothing.
+In trials with recorded speech, steady talking came to about $5 an hour with the default builder. With the others in Settings it is roughly $1.60 to $12.50, the voice included; those are estimates. The app shows what the conversation has cost so far. The demo costs nothing.
 
 ## How it works
 

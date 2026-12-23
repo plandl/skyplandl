@@ -1,5 +1,5 @@
-//! The models that may change the plan, and which of them the person has chosen. This table is the only place a model is
-//! named: the window shows it, and can only choose from it by id. To offer another, add it here; the first is the default.
+//! The models that may change the plan, and which of them the person has chosen. This table is the only place they are
+//! named: the window shows it, and can only choose from it by key. To offer another, add it here; the first is the default.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,15 +13,19 @@ use crate::files::{own_file, write_whole};
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Model {
-    /// OpenRouter's.
-    pub id: &'static str,
+    /// What the choice is saved as, so it never changes. One model may be offered in two ways.
+    key: &'static str,
+    /// OpenRouter's name for the model.
+    #[serde(skip)]
+    id: &'static str,
     /// What the person reads: its name, who makes it, and a few plain words.
     name: &'static str,
     maker: &'static str,
     words: &'static str,
-    /// What an hour of steady talking costs, the voice included, in dollars; `None` until it was measured.
-    hour: Option<f64>,
-    /// "fast" costs twice as much a token at OpenAI and answers sooner.
+    /// About what an hour of steady talking costs, the voice included, in dollars. The first was measured, and the others
+    /// are scaled from it by what the same ten sentences cost.
+    hour: f64,
+    /// "fast" costs twice as much a token and answers sooner; only OpenAI has it.
     #[serde(skip)]
     tier: &'static str,
     /// The least the model allows: a pause to think is a pause before the first wall.
@@ -34,31 +38,67 @@ pub struct Model {
 
 pub const MODELS: &[Model] = &[
     Model {
+        key: "terra-fast",
+        id: "openai/gpt-6.1-terra",
+        name: "GPT-6.1 Terra, fast",
+        maker: "OpenAI",
+        words: "Recommended",
+        hour: 5.0,
+        tier: "fast",
+        effort: "none",
+        mark_cache: false,
+    },
+    Model {
+        key: "terra",
         id: "openai/gpt-6.1-terra",
         name: "GPT-6.1 Terra",
         maker: "OpenAI",
-        words: "The one the app was made and tried with",
-        hour: Some(5.0),
-        tier: "fast",
+        words: "Half the price, a little slower",
+        hour: 2.7,
+        tier: "default",
         effort: "none",
         mark_cache: false,
     },
     Model {
+        key: "sol",
+        id: "openai/gpt-6.2-sol",
+        name: "GPT-6.2 Sol",
+        maker: "OpenAI",
+        words: "Careful",
+        hour: 4.5,
+        tier: "default",
+        effort: "low",
+        mark_cache: false,
+    },
+    Model {
+        key: "astra",
+        id: "openai/gpt-6.3-astra",
+        name: "GPT-6.3 Astra",
+        maker: "OpenAI",
+        words: "Largest, slow and expensive",
+        hour: 12.5,
+        tier: "default",
+        effort: "low",
+        mark_cache: false,
+    },
+    Model {
+        key: "luna-fast",
         id: "openai/gpt-6-luna",
         name: "GPT-6 Luna",
         maker: "OpenAI",
-        words: "A tenth of Terra's price",
-        hour: None,
+        words: "Cheap, makes mistakes",
+        hour: 1.7,
         tier: "fast",
         effort: "none",
         mark_cache: false,
     },
     Model {
+        key: "haiku",
         id: "anthropic/claude-haiku-5.5",
         name: "Claude Haiku 5.5",
         maker: "Anthropic",
-        words: "The lowest price",
-        hour: None,
+        words: "Cheapest, makes mistakes",
+        hour: 1.6,
         tier: "default",
         effort: "none",
         mark_cache: true,
@@ -68,8 +108,8 @@ pub const MODELS: &[Model] = &[
 const MOST_TOKENS: u32 = 6000;
 const FILE: &str = "settings.json";
 
-fn find(id: &str) -> Option<&'static Model> {
-    MODELS.iter().find(|model| model.id == id)
+fn find(key: &str) -> Option<&'static Model> {
+    MODELS.iter().find(|model| model.key == key)
 }
 
 impl Model {
@@ -131,16 +171,16 @@ impl Chosen {
         }
     }
 
-    fn choose(&self, id: &str) -> Result<Option<&'static str>, String> {
-        let model = find(id).ok_or("That model is not one of the choices.")?;
+    fn choose(&self, key: &str) -> Result<Option<&'static str>, String> {
+        let model = find(key).ok_or("That model is not one of the choices.")?;
         *self.now.lock().unwrap() = model;
-        let settings = serde_json::to_string(&Settings { builder: Some(id.into()) }).unwrap_or_default();
+        let settings = serde_json::to_string(&Settings { builder: Some(key.into()) }).unwrap_or_default();
         let kept = self.file.as_deref().is_none_or(|file| keep(file, &settings).is_ok());
         Ok((!kept).then_some("It is used now, but could not be remembered for the next start."))
     }
 
     fn told(&self, problem: Option<&'static str>) -> Choices {
-        Choices { chosen: self.now.lock().unwrap().id, models: MODELS, problem }
+        Choices { chosen: self.now.lock().unwrap().key, models: MODELS, problem }
     }
 }
 
@@ -165,8 +205,8 @@ pub fn models_state(chosen: State<'_, Chosen>) -> Choices {
 }
 
 #[tauri::command]
-pub async fn models_choose(id: String, chosen: State<'_, Chosen>) -> Result<Choices, String> {
-    let problem = chosen.choose(&id)?;
+pub async fn models_choose(key: String, chosen: State<'_, Chosen>) -> Result<Choices, String> {
+    let problem = chosen.choose(&key)?;
     Ok(chosen.told(problem))
 }
 
@@ -181,7 +221,7 @@ mod tests {
     #[test]
     fn every_model_is_named_once_and_asked_in_its_own_way() {
         for (index, model) in MODELS.iter().enumerate() {
-            assert!(MODELS[..index].iter().all(|other| other.id != model.id), "{} twice", model.id);
+            assert!(MODELS[..index].iter().all(|other| other.key != model.key && other.name != model.name), "{} twice", model.key);
             assert!(!model.name.is_empty() && !model.maker.is_empty() && !model.words.is_empty());
             let messages = vec![json!({ "role": "system", "content": "Rules" }), json!({ "role": "user", "content": "A hall" })];
             let body = model.body(messages, &[], "s");
@@ -198,15 +238,15 @@ mod tests {
         let folder = folder();
         let file = folder.join(FILE);
         let chosen = Chosen::from(Some(file.clone()));
-        assert_eq!(chosen.told(None).chosen, MODELS[0].id);
+        assert_eq!(chosen.told(None).chosen, MODELS[0].key);
         assert!(!file.exists(), "nothing is written until something is chosen");
-        assert_eq!(chosen.choose(MODELS[1].id), Ok(None));
-        assert_eq!(Chosen::from(Some(file.clone())).told(None).chosen, MODELS[1].id);
+        assert_eq!(chosen.choose(MODELS[1].key), Ok(None));
+        assert_eq!(Chosen::from(Some(file.clone())).told(None).chosen, MODELS[1].key);
         assert!(chosen.choose("dearer/one").is_err());
-        assert_eq!(chosen.told(None).chosen, MODELS[1].id);
-        for gone in ["{\"builder\":\"openai/gone\"}", "{", "[]"] {
+        assert_eq!(chosen.told(None).chosen, MODELS[1].key);
+        for gone in ["{\"builder\":\"gone\"}", "{\"builder\":\"openai/gpt-6-luna\"}", "{", "[]"] {
             fs::write(&file, gone).unwrap();
-            assert_eq!(Chosen::from(Some(file.clone())).told(None).chosen, MODELS[0].id, "{gone}");
+            assert_eq!(Chosen::from(Some(file.clone())).told(None).chosen, MODELS[0].key, "{gone}");
         }
         fs::remove_dir_all(folder).unwrap();
     }
@@ -217,7 +257,7 @@ mod tests {
         let begins = [json!({ "role": "system" }), json!({ "role": "user" })];
         let goes_on = [json!({ "role": "system" }), json!({ "role": "user" }), json!({ "role": "assistant" }), json!({ "role": "tool" })];
         assert_eq!(chosen.answering(&begins), &MODELS[0]);
-        chosen.choose(MODELS[1].id).unwrap();
+        chosen.choose(MODELS[1].key).unwrap();
         assert_eq!(chosen.answering(&goes_on), &MODELS[0]);
         assert_eq!(chosen.answering(&begins), &MODELS[1]);
         assert_eq!(chosen.answering(&goes_on), &MODELS[1]);
