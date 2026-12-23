@@ -42,6 +42,40 @@ check_linux() {
 and run this again."
 }
 
+# Where it goes, and whether what is there may be replaced.
+place() {
+  if [ "$SYSTEM" = Darwin ]; then
+    local folder=/Applications id
+    [ -w "$folder" ] || folder="$HOME/Applications"
+    APP="$folder/SkyPlanDL.app"
+    [ -e "$APP" ] || return 0
+    id=$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null || true)
+    case "$id" in org.plandl.skyplandl*) ;; *) stop "$APP is another app, so it was left as it is." ;; esac
+  else
+    APP="$HOME/.local/bin/skyplandl"
+  fi
+}
+
+# Whether the app that would be replaced is open: that very one, not a build from a checkout.
+is_open() {
+  if [ "$SYSTEM" = Darwin ]; then
+    pgrep -f "^$APP/Contents/MacOS/" >/dev/null
+  else
+    local exe
+    for exe in /proc/[0-9]*/exe; do [ "$exe" -ef "$APP" ] && return 0; done
+    return 1
+  fi
+}
+
+# It may have been opened while the new one was built. Then the new one waits.
+wait_until_closed() {
+  is_open || return 0
+  say "The new SkyPlanDL is built, and the old one is open.
+Save your plan and quit the app with $QUIT. The new one is then installed.
+Ctrl+C here stops without installing it."
+  while is_open; do sleep 1; done
+}
+
 get_node() {
   if [ -z "${SKYPLANDL_FRESH:-}" ] && have node && have npm && at_least "$(node --version)" 22.18.0; then return; fi
   local system processor name from=https://nodejs.org/dist/latest-v24.x
@@ -73,40 +107,38 @@ get_rust() {
 }
 
 put_macos() {
-  local built="$1/bundle/macos/SkyPlanDL.app" folder=/Applications app id
-  [ -w "$folder" ] || { folder="$HOME/Applications"; mkdir -p "$folder"; }
-  app="$folder/SkyPlanDL.app"
-  if [ -e "$app" ]; then
-    id=$(defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null || true)
-    case "$id" in org.plandl.skyplandl*) ;; *) stop "$app is another app, so it was left as it is." ;; esac
-    if pgrep -f "^$app/Contents/MacOS/" >/dev/null; then stop "SkyPlanDL is open. Close it and run this again."; fi
-  fi
-  rm -rf "$folder/.SkyPlanDL.new.app"
-  cp -R "$built" "$folder/.SkyPlanDL.new.app"
-  rm -rf "$app"
-  mv "$folder/.SkyPlanDL.new.app" "$app"
+  local folder=${APP%/*}
+  mkdir -p "$folder"
+  place
+  NEW="$folder/.SkyPlanDL.new.app"
+  rm -rf "$NEW"
+  cp -R "$1/bundle/macos/SkyPlanDL.app" "$NEW"
+  wait_until_closed
+  rm -rf "$APP"
+  mv "$NEW" "$APP"
   say "SkyPlanDL is in $folder. Open it from there, or with"
-  echo "  open \"$app\"" >&2
+  echo "  open \"$APP\"" >&2
 }
 
 put_linux() {
-  local bin="$HOME/.local/bin" share="${XDG_DATA_HOME:-$HOME/.local/share}"
+  local bin=${APP%/*} share="${XDG_DATA_HOME:-$HOME/.local/share}"
   mkdir -p "$bin" "$share/applications" "$share/icons/hicolor/512x512/apps"
-  # Beside the old one and then in its place, which works while it is open.
-  cp "$1/skyplandl" "$bin/.skyplandl.new"
-  mv -f "$bin/.skyplandl.new" "$bin/skyplandl"
+  NEW="$bin/.skyplandl.new"
+  cp "$1/skyplandl" "$NEW"
+  wait_until_closed
+  mv -f "$NEW" "$APP"
   cp src-tauri/icons/icon.png "$share/icons/hicolor/512x512/apps/skyplandl.png"
   cat >"$share/applications/skyplandl.desktop" <<END
 [Desktop Entry]
 Type=Application
 Name=SkyPlanDL
 Comment=Talk, and a floor plan is built as you speak
-Exec="$bin/skyplandl"
+Exec="$APP"
 Icon=skyplandl
 Categories=Graphics;
 END
   say "SkyPlanDL is in your applications. From a terminal:"
-  echo "  $bin/skyplandl" >&2
+  echo "  $APP" >&2
 }
 
 main() {
@@ -117,8 +149,14 @@ main() {
     Linux) check_linux ;;
     *) stop "This is for macOS and Linux. For Windows, see https://github.com/plandl/skyplandl#install" ;;
   esac
+  QUIT=$([ "$SYSTEM" = Darwin ] && echo Cmd+Q || echo Ctrl+Q)
+  place
+  # Before anything is fetched or built.
+  if is_open; then stop "SkyPlanDL is open, so nothing was installed.
+Save your plan, quit the app with $QUIT, and run this again."; fi
+  NEW=""
   WORK=$(mktemp -d "${TMPDIR:-/tmp}/skyplandl.XXXXXX")
-  trap 'rm -rf "$WORK"' EXIT
+  trap 'rm -rf "$WORK" ${NEW:+"$NEW"}' EXIT
 
   say "Fetching SkyPlanDL"
   mkdir "$WORK/source"

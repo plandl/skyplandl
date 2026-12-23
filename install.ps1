@@ -35,7 +35,10 @@ and run this again.
 
     $folder = Join-Path $env:LOCALAPPDATA 'Programs\SkyPlanDL'
     $app = Join-Path $folder 'SkyPlanDL.exe'
-    if (Get-Process -Name SkyPlanDL -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) { throw 'SkyPlanDL is open. Close it and run this again.' }
+    # That very one, not a build from a checkout.
+    function IsOpen { [bool](Get-Process -Name SkyPlanDL -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) }
+    # Before anything is fetched or built.
+    if (IsOpen) { throw 'SkyPlanDL is open, so nothing was installed. Save your plan, quit the app with Ctrl+Q, and run this again.' }
 
     $work = Join-Path ([IO.Path]::GetTempPath()) "skyplandl-$([IO.Path]::GetRandomFileName().Substring(0, 8))"
     New-Item -ItemType Directory $work | Out-Null
@@ -84,6 +87,15 @@ and run this again.
         Run 'Fetching the packages' { npm.cmd ci --ignore-scripts --no-audit --no-fund --loglevel=error }
         Run 'Building SkyPlanDL' { npx.cmd tauri build --ci --no-bundle }
 
+        # It may have been opened while the new one was built. Then the new one waits.
+        if (IsOpen) {
+            Say 'The new SkyPlanDL is built, and the old one is open.'
+            Say 'Save your plan and quit the app with Ctrl+Q. The new one is then installed.'
+            Say 'Ctrl+C here stops without installing it.'
+            while (IsOpen) { Start-Sleep 1 }
+            # Windows lets go of its file a moment later.
+            Start-Sleep 1
+        }
         New-Item -ItemType Directory -Force $folder | Out-Null
         Copy-Item "$work\target\release\skyplandl.exe" $app -Force
         $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'SkyPlanDL.lnk'))
