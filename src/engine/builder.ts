@@ -61,6 +61,12 @@ const NOTES = 14;
 /** Warnings about pieces in each other's way, which a change can cause and the model should mend at once. */
 const COLLISION = /^(FURNITURE_OVERLAP|FURNITURE_IN_DOOR_SWING|CLEARANCE_BLOCKED|CLEARANCE_INTO_WALL|CURTAINS_BLOCKED|OPENINGS_OVERLAP|DOOR_SWINGS_COLLIDE|SLIDING_DOOR_BLOCKED|WINDOW_IN_INNER_WALL|MISPLACED_FIXTURE)$/;
 
+/**
+ * Warnings that the home as a whole lacks something: a bathroom for its bedrooms, somewhere to eat. The person describes
+ * it room by room and may not have come to that yet, so the model is not told, and does not add or mention it unasked.
+ */
+const LACKING = /^(FEW_BATHROOMS|NO_DINING_PLACE)$/;
+
 interface Outcome {
   text: string;
   /** The model has to see this and answer again. */
@@ -214,7 +220,7 @@ export class Builder {
   private context(words: string, review: boolean, selected: string | undefined): string {
     const { plan } = this.store;
     this.store.seen();
-    const warnings = plan?.diagnostics.filter(({ severity }) => severity === "warning") ?? [];
+    const warnings = plan?.diagnostics.filter(({ severity, code }) => severity === "warning" && !LACKING.test(code)) ?? [];
     return [
       `PLAN NOW\n${JSON.stringify(this.store.json)}`,
       `ROOMS\n${roomLines(plan)}`,
