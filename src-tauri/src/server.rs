@@ -1,15 +1,9 @@
-//! Where requests go, with which models. OpenRouter, always, in the app people run. A build for development can be
+//! Where requests go, and the voice's model; those that change the plan are in models.rs. OpenRouter, always, in the app people run. A build for development can be
 //! pointed at a stand-in on this computer (scripts/stand-in.mjs), and then uses no real key at all.
 
 pub const REALTIME_PATH: &str = "/api/alpha/realtime";
 /// Hears the person and speaks to them.
 pub const VOICE_MODEL: &str = "meta/muse-realtime-voice-1.0";
-/// Changes the plan.
-pub const BUILDER_MODEL: &str = "openai/gpt-6.1-terra";
-/// Costs twice as much a token and answers sooner.
-pub const BUILDER_TIER: &str = "fast";
-pub const BUILDER_EFFORT: &str = "none";
-pub const BUILDER_MAX_TOKENS: u32 = 6000;
 pub const SAMPLE_RATE: usize = 24_000;
 
 pub const STAND_IN_KEY: &str = "sk-or-stand-in";

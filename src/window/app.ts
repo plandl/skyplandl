@@ -20,12 +20,14 @@ import { VoiceLink } from "../engine/voice-link.ts";
 import { RemoteModel } from "../renderer/model.ts";
 import type { FileResult, MenuCommand } from "../shared/api.ts";
 import type { ModelClient } from "../shared/model.ts";
+import { VOICE_DOLLARS_PER_MINUTE } from "../shared/providers.ts";
 import { VoiceSession } from "../voice/session.ts";
 import type { VoiceState } from "../voice/session.ts";
 import { Editor } from "./editor.ts";
 import { Lines } from "./lines.ts";
 import type { Line } from "./lines.ts";
 import { sky } from "./tauri.ts";
+import type { Choices } from "./tauri.ts";
 import { Wave } from "./wave.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -399,8 +401,58 @@ async function askKey(): Promise<void> {
   keyText.value = "";
   $("key-problem").textContent = "";
   $("keeper").textContent = sky.platform === "darwin" ? "macOS Keychain" : sky.platform === "win32" ? "Windows Credential Manager" : "system's keyring";
-  $("key-forget").hidden = !(await sky.key.state()).stored;
+  const [{ stored }, choices] = await Promise.all([sky.key.state(), sky.models.state()]);
+  keyDialog.toggleAttribute("data-stored", stored);
+  $("key-title").textContent = stored ? "Settings" : "Connect OpenRouter";
+  keyText.placeholder = stored ? "Saved. Type another to replace it" : "sk-or-…";
+  $("key-forget").hidden = !stored;
+  showModels(choices);
+  showKeyButtons();
   keyDialog.showModal();
+  if (!stored) keyText.focus();
+}
+
+/** With a key kept there is nothing to connect until another is typed: a model is chosen as it is pressed. */
+function showKeyButtons(): void {
+  const done = keyDialog.hasAttribute("data-stored") && keyText.value === "";
+  $("key-save").textContent = done ? "Done" : "Connect";
+  $("key-cancel").hidden = done;
+}
+
+const dollars = (amount: number): string => `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+const VOICE_HOUR = `${dollars(VOICE_DOLLARS_PER_MINUTE * 60)} an hour`;
+
+function showModels({ chosen, models, problem: wrong }: Choices): void {
+  const now = models.find(({ id }) => id === chosen);
+  const held = $("models").contains(document.activeElement);
+  $("models").replaceChildren(...models.map(({ id, name, maker, words, hour }) => {
+    const row = document.createElement("label");
+    row.className = "model";
+    const input = document.createElement("input");
+    Object.assign(input, { type: "radio", name: "model", value: id, checked: id === chosen });
+    input.addEventListener("change", () => {
+      sky.models.choose(id).then(showModels, (error: unknown) => {
+        void sky.models.state().then((choices) => showModels({ ...choices, problem: String(error) }));
+      });
+    });
+    const about = document.createElement("span");
+    const title = document.createElement("b");
+    title.textContent = name;
+    const more = document.createElement("small");
+    more.textContent = `By ${maker}. ${words}`;
+    about.append(title, more);
+    const cost = document.createElement("span");
+    cost.className = "hour";
+    cost.textContent = hour === null ? "" : `about ${dollars(hour)} an hour`;
+    row.append(input, about, cost);
+    return row;
+  }));
+  // The arrow keys go on from the one just chosen.
+  if (held) $("models").querySelector<HTMLInputElement>("input:checked")?.focus();
+  $("voice-hour").textContent = VOICE_HOUR;
+  $("maker").textContent = now?.maker ?? "the model's maker";
+  $("hour").textContent = now?.hour ? `Steady talking costs about ${dollars(now.hour)} an hour.` : `The voice costs ${VOICE_HOUR}, and drawing comes on top.`;
+  $("model-problem").textContent = wrong ?? "";
 }
 
 const fold = (): void => {
@@ -428,6 +480,7 @@ for (const [id, act] of Object.entries(PRESSED)) $(id).addEventListener("click",
 
 keyDialog.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (keyDialog.hasAttribute("data-stored") && keyText.value === "") return keyDialog.close();
   const key = keyText.value;
   keyText.value = "";
   sky.key.set(key).then(
@@ -438,6 +491,7 @@ keyDialog.addEventListener("submit", (event) => {
     (error: unknown) => { $("key-problem").textContent = String(error); }
   );
 });
+keyText.addEventListener("input", showKeyButtons);
 $("type").addEventListener("submit", (event) => event.preventDefault());
 text.addEventListener("input", showButtons);
 text.addEventListener("keydown", (event) => {
@@ -477,6 +531,6 @@ showDocument();
 showState();
 void showRecent();
 // For the tests of the running app and for measuring: nothing in the app reads it.
-Object.assign(window, { skyplandl: { rooms: () => roomsOf(store.plan).map(({ name }) => name), editor, calls, store, transcript, latency, viewer, director, builder, voice, deeds } });
+Object.assign(window, { skyplandl: { rooms: () => roomsOf(store.plan).map(({ name }) => name), editor, calls, store, transcript, latency, viewer, director, builder, voice, deeds, settings: () => void askKey() } });
 if (sky.demo) void startDemo(sky.demoSpeed).then(() => { page.dataset.demo = "ended"; });
 else text.focus();

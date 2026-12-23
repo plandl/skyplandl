@@ -27,6 +27,7 @@
     "build:drive": "npm run build:window && cargo build --features drive,tauri/custom-protocol --manifest-path src-tauri/Cargo.toml",
     "check:demo": "node scripts/check-demo.mjs",
     "check:hand": "node scripts/check-hand.mjs",
+    "check:models": "node scripts/check-models.mjs",
     "check:voice": "node scripts/check-voice.mjs",
     "electron:build": "node scripts/electron-build.mjs",
     "electron": "npm run electron:build && electron .",

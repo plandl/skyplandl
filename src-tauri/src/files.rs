@@ -35,12 +35,17 @@ impl FileResult {
 #[derive(Default)]
 pub struct Recent(Mutex<Vec<PathBuf>>);
 
-fn list(app: &AppHandle) -> Option<PathBuf> {
-    // A test leaves the person's own list alone.
+/// A file in the app's own folder.
+pub fn own_file(app: &AppHandle, name: &str) -> Option<PathBuf> {
+    // A test leaves the person's own files alone.
     if cfg!(feature = "drive") {
-        return std::env::var_os("SKYPLANDL_DATA").map(|folder| PathBuf::from(folder).join("recent.json"));
+        return std::env::var_os("SKYPLANDL_DATA").map(|folder| PathBuf::from(folder).join(name));
     }
-    app.path().app_data_dir().ok().map(|folder| folder.join("recent.json"))
+    app.path().app_data_dir().ok().map(|folder| folder.join(name))
+}
+
+fn list(app: &AppHandle) -> Option<PathBuf> {
+    own_file(app, "recent.json")
 }
 
 impl Recent {
@@ -77,7 +82,7 @@ fn read(path: &Path) -> FileResult {
 }
 
 /// Written beside the old file and then put in its place, so a failure never leaves half a plan.
-fn write_whole(path: &Path, text: &str) -> io::Result<()> {
+pub fn write_whole(path: &Path, text: &str) -> io::Result<()> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let beside = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
     fs::write(&beside, text).and_then(|()| fs::rename(&beside, path)).inspect_err(|_| drop(fs::remove_file(&beside)))
