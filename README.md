@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/plandl/skyplandl/main/install.sh | 
 irm https://raw.githubusercontent.com/plandl/skyplandl/main/install.ps1 | iex
 ```
 
-The same line again brings the app up to date. You can read the scripts first: [install.sh](install.sh), [install.ps1](install.ps1).
+The same line again brings the app up to date. Save your plan and quit the app first: it never closes an open one, but stops and says so. You can read the scripts first: [install.sh](install.sh), [install.ps1](install.ps1).
 
 - **What it needs.** A C compiler and, on Linux, WebKitGTK: `xcode-select --install` on a Mac, Microsoft's C++ build tools on Windows, a few packages on Linux. If something is missing, it stops and gives you the command that installs it.
 - **What it fetches.** Node.js and Rust, if yours are missing or too old, from nodejs.org and rust-lang.org into a temporary folder that it deletes at the end. It never asks for an administrator's password.

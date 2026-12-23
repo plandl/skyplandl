@@ -59,13 +59,14 @@ jobs:
           /Applications/SkyPlanDL.app/Contents/MacOS/skyplandl --demo & pid=$!
           sleep 15
           kill -0 $pid
+          bash scripts/check-installer.sh
           kill $pid
       # A machine with no desktop: GTK waits for ever without a session of D-Bus. The window's title is set by its page.
       - if: runner.os == 'Linux'
         name: Start the installed app
         run: |
           test -f ~/.local/share/applications/skyplandl.desktop
-          dbus-run-session -- xvfb-run -a bash -c '~/.local/bin/skyplandl --demo & sleep 20; xwininfo -root -tree | grep "Untitled plan"; found=$?; kill %1; exit $found'
+          dbus-run-session -- xvfb-run -a bash -c '~/.local/bin/skyplandl --demo & sleep 20; xwininfo -root -tree | grep "Untitled plan" && bash scripts/check-installer.sh; right=$?; kill %1; exit $right'
       - if: runner.os == 'Windows'
         name: Start the installed app
         shell: powershell
@@ -81,6 +82,13 @@ jobs:
           } until ($app.MainWindowTitle -like '*Untitled plan*' -or $clock.Elapsed.TotalSeconds -gt 90)
           if ($app.MainWindowTitle -notlike '*Untitled plan*') { throw "After 90 s its window is called '$($app.MainWindowTitle)'." }
           "The window was there after $([int]$clock.Elapsed.TotalSeconds) s."
+          # Run again with the app open, the installer stops before it fetches anything.
+          $told = ''
+          try { Get-Content -Raw install.ps1 | Invoke-Expression 6>&1 | ForEach-Object { "$_"; if ("$_" -like '*Fetching*') { throw 'It went on with the app open.' } } } catch { $told = "$_" }
+          if ($told -notlike 'SkyPlanDL is open*Ctrl+Q*') { throw "With the app open the installer said '$told'." }
+          $app.Refresh()
+          if ($app.HasExited) { throw 'The installer closed the app.' }
+          $told
           Stop-Process $app
       - uses: actions/setup-node@v5
         with:
