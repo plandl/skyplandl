@@ -12,8 +12,28 @@ declare global {
   }
 }
 
+/** A model that may change the plan, from the table in src-tauri/src/models.rs. */
+export interface Choice {
+  id: string;
+  name: string;
+  maker: string;
+  words: string;
+  /** Dollars for an hour of steady talking, the voice included; null while it was not measured. */
+  hour: number | null;
+}
+
+export interface Choices {
+  chosen: string;
+  models: Choice[];
+  problem?: string;
+}
+
 export interface WindowApi extends Omit<SkyApi, "onMenu"> {
   onMenu(listener: (command: MenuCommand | "talk") => void): void;
+  models: {
+    state(): Promise<Choices>;
+    choose(id: string): Promise<Choices>;
+  };
   files: SkyApi["files"] & {
     /** The latest plans, with their text. */
     recent(): Promise<FileResult[]>;
@@ -62,6 +82,10 @@ export const sky: WindowApi = {
     },
     stop: (id) => void invoke("model_stop", { id }),
     onEvent: (listener) => void modelListeners.add(listener)
+  },
+  models: {
+    state: () => invoke<Choices>("models_state"),
+    choose: (id) => invoke<Choices>("models_choose", { id })
   },
   live: {
     async start() {

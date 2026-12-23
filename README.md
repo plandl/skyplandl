@@ -66,6 +66,8 @@ Let the voice finish, or pause a moment after it stops: words said over it can l
 
 You can also type instead of talking, in the box beside the microphone.
 
+**Choose the model that draws** in Settings (⌘, or Ctrl+,), next to the key. It holds from your next words and is remembered. The voice is always Muse: in our trials no other wrote down the words while they were being said.
+
 ## Move things yourself
 
 A new plan starts from the land: an empty plot. Drag its fences and corners to its size, or say how big it is; the house is built on it as you talk.
@@ -81,7 +83,7 @@ Everything goes to [OpenRouter](https://openrouter.ai/privacy), which passes it 
 | What | When | To |
 | --- | --- | --- |
 | The microphone's sound | From pressing Talk until you mute it or it disconnects; the wave beside the button shows it | Meta's Muse Realtime Voice 1.0, the voice |
-| The words said and typed, the plan, and what is on screen | After each phrase | OpenAI GPT-6.1 Terra, the builder |
+| The words said and typed, the plan, and what is on screen | After each phrase | The builder, the model that draws: OpenAI's or Anthropic's, as chosen in Settings |
 | Short facts about what was done, for the voice to say | When you stop speaking | Muse |
 
 Muted, no sound is sent. After two and a half minutes of silence, or 45 seconds muted, the voice disconnects by itself.
@@ -93,16 +95,16 @@ Your key is kept in the macOS Keychain, in the Credential Manager on Windows, or
 You pay OpenRouter directly, at its prices of December 2026:
 
 - the voice, $0.02 for each minute it is connected, so $1.20 an hour;
-- the builder, roughly a cent for each sentence.
+- the builder, the model that draws, by what it reads and writes.
 
-In trials with recorded speech, steady talking came to about $5 an hour. The app shows what the conversation has cost so far. The demo costs nothing.
+In trials with recorded speech, steady talking came to about $5 an hour with the default builder. The app shows what the conversation has cost so far. The demo costs nothing.
 
 ## How it works
 
 ```
 microphone ──── Muse ──── words as they are said ──┐
     ▲            ▲                                 ▼
- speaker         └── what was done ◄── engine ── GPT-6.1 Terra
+ speaker         └── what was done ◄── engine ── the builder
                                          │    ◄── JSON Merge Patches
                                          ▼
                          PlanDL checks each one ── good: drawn
@@ -136,6 +138,7 @@ npm run test:rust    # the app's process
 npm run build:drive  # the app, made to be driven by the checks; then:
 npm run check:demo   # the demo in the real window
 npm run check:hand   # moving things by hand, also while the plan is being changed
+npm run check:models # choosing the model that draws, with a stand-in for OpenRouter
 npm run check:voice  # recorded speech through the microphone's way to a stand-in for OpenRouter (macOS)
 ```
 

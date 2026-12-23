@@ -60,12 +60,21 @@
 
     <dialog id="key">
       <form method="dialog">
-        <h2>Connect OpenRouter</h2>
-        <p>SkyPlanDL listens and draws through your own OpenRouter account. Steady talking costs about $5 an hour, and a voice session needs about $1 of balance. Give the key a spending limit on openrouter.ai.</p>
+        <h2 id="key-title">Connect OpenRouter</h2>
+        <p>SkyPlanDL listens and draws through your own OpenRouter account. <span id="hour"></span> A voice session needs about $1 of balance. Give the key a spending limit on openrouter.ai.</p>
         <label for="key-text">API key</label>
         <input id="key-text" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…" />
         <p id="key-problem" class="problem" role="alert"></p>
-        <p class="small">The key stays in the <span id="keeper">macOS Keychain</span> and is sent only to openrouter.ai. While you talk, your voice goes to Meta, and the words and the plan to OpenAI, by way of OpenRouter.</p>
+        <fieldset>
+          <legend>Model that draws</legend>
+          <div id="models" class="models"></div>
+          <p id="model-problem" class="problem" role="alert"></p>
+        </fieldset>
+        <fieldset>
+          <legend>Voice</legend>
+          <div class="models"><p class="model"><span><b>Muse</b><small>By Meta. In trials the only one to write words down as they are said</small></span><span id="voice-hour" class="hour"></span></p></div>
+        </fieldset>
+        <p class="small">The key stays in the <span id="keeper">macOS Keychain</span> and is sent only to openrouter.ai. While you talk, your voice goes to Meta, and the words and the plan to <span id="maker">the model's maker</span>, by way of OpenRouter.</p>
         <div class="dialog-actions">
           <button id="key-forget" type="button" class="quiet danger">Remove the key</button>
           <span class="spread"></span>

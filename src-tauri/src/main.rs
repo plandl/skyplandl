@@ -9,6 +9,7 @@ mod files;
 mod key;
 mod menu;
 mod model;
+mod models;
 mod problems;
 mod server;
 mod voice;
@@ -205,6 +206,8 @@ fn main() {
             key::key_forget,
             model::model_ask,
             model::model_stop,
+            models::models_state,
+            models::models_choose,
             voice::live_start,
             voice::live_audio,
             voice::live_send,
@@ -233,6 +236,7 @@ fn main() {
         })
         .setup(|app| {
             app.manage(files::Recent::load(app.handle()));
+            app.manage(models::Chosen::load(app.handle()));
             let window = window(app.handle())?;
             #[cfg(feature = "drive")]
             drive::start(window);

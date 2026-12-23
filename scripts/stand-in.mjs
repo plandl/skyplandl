@@ -22,7 +22,7 @@ function tone() {
 
 export async function standIn(turns, { word = 330 } = {}) {
   const model = new SimulatedModel({ first: 700, each: 350 });
-  const seen = { requests: 0, heardMs: 0, sentences: 0, told: [], problems: [] };
+  const seen = { requests: 0, asked: [], heardMs: 0, sentences: 0, told: [], problems: [] };
 
   const http = createServer((request, response) => {
     if (request.headers.authorization !== KEY) return response.writeHead(401).end("{}");
@@ -32,7 +32,9 @@ export async function standIn(turns, { word = 330 } = {}) {
     request.on("data", (piece) => { body += piece; });
     request.on("end", async () => {
       seen.requests += 1;
-      const { messages, tools } = JSON.parse(body);
+      const { messages, tools, ...how } = JSON.parse(body);
+      const { content } = messages[0];
+      seen.asked.push({ ...how, marked: Array.isArray(content) && content[0].cache_control?.type === "ephemeral", begins: messages.at(-1).role === "user" && !messages.some(({ role }) => role === "assistant") });
       const gone = new AbortController();
       response.on("close", () => gone.abort());
       response.writeHead(200, { "Content-Type": "text/event-stream" });

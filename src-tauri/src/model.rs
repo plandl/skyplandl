@@ -1,5 +1,5 @@
 //! The model that changes the plan, over OpenRouter's chat completions. The window gives only messages and tools: the
-//! address, the model and the limits are set here. A tool call is told as soon as the next one begins or the answer ends,
+//! address is set here, and the model and its limits in models.rs. A tool call is told as soon as the next one begins or the answer ends,
 //! so the first room is drawn while the second is still being written.
 
 use std::collections::{HashMap, HashSet};
@@ -7,13 +7,14 @@ use std::sync::Mutex;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tauri::State;
 use tauri::ipc::Channel;
 use tokio::sync::oneshot;
 
+use crate::models::{Chosen, Model};
 use crate::problems::{NO_KEY, OFFLINE, message_in, request_problem};
-use crate::server::{BUILDER_EFFORT, BUILDER_MAX_TOKENS, BUILDER_MODEL, BUILDER_TIER, server};
+use crate::server::server;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Call {
@@ -129,32 +130,20 @@ impl AnswerReader {
     }
 }
 
-fn body(request: ModelRequest, session: &str) -> Value {
-    json!({
-        "model": BUILDER_MODEL,
-        "messages": request.messages,
-        "tools": request.tools,
-        "tool_choice": "auto",
-        "parallel_tool_calls": true,
-        "stream": true,
-        "max_tokens": BUILDER_MAX_TOKENS,
-        "service_tier": BUILDER_TIER,
-        "reasoning": { "effort": BUILDER_EFFORT },
-        "session_id": session
-    })
-}
-
-async fn ask(client: &reqwest::Client, session: &str, request: ModelRequest, tell: &mut impl FnMut(ModelEvent)) -> Result<(), String> {
+async fn ask(client: &reqwest::Client, session: &str, model: &Model, request: ModelRequest, tell: &mut impl FnMut(ModelEvent)) -> Result<(), String> {
     let key = crate::key::current().await?.ok_or(NO_KEY)?;
     let answer = client
         .post(format!("{}/api/v1/chat/completions", server()))
         .bearer_auth(key)
         .header("X-Title", "SkyPlanDL")
-        .json(&body(request, session))
+        .json(&model.body(request.messages, &request.tools, session))
         .send()
         .await
         .map_err(|_| OFFLINE)?;
     let status = answer.status();
+    if status == 404 {
+        return Err("OpenRouter does not offer this model to your account just now. Another can be chosen in Settings.".into());
+    }
     if !status.is_success() {
         return Err(request_problem(status.as_u16(), &message_in(&answer.bytes().await.unwrap_or_default())));
     }
@@ -184,6 +173,7 @@ pub async fn model_ask(
     on_event: Channel<ModelEvent>,
     asks: State<'_, Asks>,
     conversation: State<'_, Conversation>,
+    chosen: State<'_, Chosen>,
     client: State<'_, reqwest::Client>,
 ) -> Result<(), String> {
     let (stop, stopped) = oneshot::channel();
@@ -193,9 +183,10 @@ pub async fn model_ask(
         return Err("Stopped.".into());
     }
     let mut tell = |event| drop(on_event.send(event));
+    let model = chosen.answering(&request.messages);
     // Dropping the request closes its connection, and the provider stops writing.
     let result = tokio::select! {
-        result = ask(&client, &conversation.0, request, &mut tell) => result,
+        result = ask(&client, &conversation.0, model, request, &mut tell) => result,
         _ = stopped => Err("Stopped.".into()),
     };
     asks.stops.lock().unwrap().remove(&id);
@@ -265,13 +256,5 @@ mod tests {
     #[test]
     fn an_error_in_the_stream_is_told() {
         assert_eq!(read(&[b"data: {\"error\":{\"message\":\"Overloaded\"}}\n"]).unwrap_err(), "Overloaded");
-    }
-
-    #[test]
-    fn asks_for_the_agreed_model_and_nothing_the_window_adds() {
-        let request: ModelRequest = serde_json::from_value(json!({ "messages": [], "tools": [], "model": "dearer/one", "max_tokens": 1_000_000 })).unwrap();
-        let body = body(request, "s");
-        assert_eq!(body["model"], BUILDER_MODEL);
-        assert_eq!(body["max_tokens"], BUILDER_MAX_TOKENS);
     }
 }

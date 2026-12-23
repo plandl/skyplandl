@@ -85,6 +85,6 @@ jobs:
       - run: npm run build:drive
       - run: npm run test:rust
       - if: runner.os != 'Linux'
-        run: npm run check:demo
+        run: npm run check:demo && npm run check:models
       - if: runner.os == 'Linux'
-        run: dbus-run-session -- xvfb-run -a npm run check:demo
+        run: dbus-run-session -- xvfb-run -a bash -c 'npm run check:demo && npm run check:models'
