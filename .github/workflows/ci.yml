@@ -72,10 +72,15 @@ jobs:
         run: |
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SkyPlanDL.lnk")) { throw 'no shortcut' }
           $app = Start-Process "$env:LOCALAPPDATA\Programs\SkyPlanDL\SkyPlanDL.exe" -ArgumentList '--demo' -PassThru
-          Start-Sleep 15
-          $app.Refresh()
-          if ($app.HasExited) { throw "It ended with $($app.ExitCode)." }
-          if ($app.MainWindowTitle -notlike '*Untitled plan*') { throw "Its window is called '$($app.MainWindowTitle)'." }
+          # The first start of WebView2 on a new machine takes its time.
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          do {
+            Start-Sleep 1
+            $app.Refresh()
+            if ($app.HasExited) { throw "It ended with $($app.ExitCode)." }
+          } until ($app.MainWindowTitle -like '*Untitled plan*' -or $clock.Elapsed.TotalSeconds -gt 90)
+          if ($app.MainWindowTitle -notlike '*Untitled plan*') { throw "After 90 s its window is called '$($app.MainWindowTitle)'." }
+          "The window was there after $([int]$clock.Elapsed.TotalSeconds) s."
           Stop-Process $app
       - uses: actions/setup-node@v5
         with:
