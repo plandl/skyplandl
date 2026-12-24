@@ -149,7 +149,8 @@ export class Houses {
     const area = rangeOf(args.area);
     if (area) tests.set("area", (plan) => within(plan.area, area));
     if (Array.isArray(args.fits) && args.fits.some(isNumber)) {
-      const [width, depth] = args.fits as unknown[];
+      // The plans the model writes are in millimetres, and so at times is this.
+      const [width, depth] = args.fits.map((length: unknown) => (isNumber(length) && length >= 1000 ? length / 1000 : length));
       const space: Range = [isNumber(width) ? width : Infinity, isNumber(depth) ? depth : Infinity];
       tests.set("fits", (plan) => fits(plan, space));
     }

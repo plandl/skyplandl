@@ -55,6 +55,7 @@ test("the search counts each value with the other wishes kept, and turns houses 
   assert.match(found, /storeys: 1: 1, 2: 1/);
   assert.doesNotMatch(found, /lines_x/);
   assert.match(houses.search({ fits: [5, 10] }), /^2 of 3/);
+  assert.match(houses.search({ fits: [5000, 10_000] }), /^2 of 3/, "millimetres are understood");
   assert.match(houses.search({ bedrooms: [1, 1], features: ["sauna"] }), /^0 of 3[\s\S]*without bedrooms 1/);
 });
 
@@ -87,6 +88,22 @@ test("a house is found, placed, turned and switched, each one step to undo", asy
   assert.equal(store.text, first);
   store.undo();
   assert.equal(roomsOf(store.plan).length, 0);
+});
+
+test("the model is not given the warnings a finished house came with, but those of later changes", async () => {
+  const wardrobe = { "plan:House": { "room:Living": { wardrobe: { wall: "left", offset: 200, width: 900, depth: 300 } } } };
+  const { store, requests, say } = setup([[["place_house", { id: "a" }]], [], [["place_house", { turn: 90 }]], [], [["change_plan", { patch: wardrobe }]], [], [], []]);
+  const warned = (): string => /CHECKER'S WARNINGS[\s\S]*?\n\n/.exec(JSON.stringify(requests.at(-1)!.messages.at(-1)!.content).replaceAll("\\n", "\n"))?.[0] ?? "";
+  await say("that one");
+  assert.ok(store.plan!.diagnostics.some(({ severity }) => severity === "warning"), "it has some");
+  await say("hello");
+  assert.equal(warned(), "");
+  await say("turn it");
+  await say("hello");
+  assert.equal(warned(), "", "turned");
+  await say("a wardrobe");
+  await say("hello");
+  assert.match(warned(), /wardrobe/);
 });
 
 test("the suggested land grows for a house, and the person's own does not", async () => {

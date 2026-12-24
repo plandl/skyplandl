@@ -3,12 +3,12 @@
 
 import { specSection } from "@plandl/core/spec";
 import { changesOf } from "@plandl/core";
-import type { ResolvedPlan } from "@plandl/core";
+import type { Diagnostic, ResolvedPlan } from "@plandl/core";
 import type { Message, ModelClient, ToolCall } from "../shared/model.ts";
 import { describeChanges, roomLines } from "./describe.ts";
 import { VIEWS } from "./director.ts";
 import type { View, ViewCommand } from "./director.ts";
-import { planKeys, wrap } from "./house.ts";
+import { planKeys, roomsOf, wrap } from "./house.ts";
 import { findHouses, placeAsAsked } from "./house-tools.ts";
 import type { Houses } from "./houses.ts";
 import { waitFor } from "./pace.ts";
@@ -123,6 +123,8 @@ export class Builder {
   private begun = this.since;
   /** The house placed in this step. */
   private placed: string | undefined;
+  /** The checker's warnings a finished house came with. They are not for the model, which would mend what nobody asked of it. */
+  private came: ReadonlySet<string> | undefined;
 
   constructor(store: PlanStore, transcript: Transcript, model: ModelClient, host: BuilderHost, options: BuilderOptions = {}) {
     this.store = store;
@@ -266,7 +268,8 @@ export class Builder {
   private context(words: string, review: string | undefined, selected: string | undefined): string {
     const { plan } = this.store;
     this.store.seen();
-    const warnings = plan?.diagnostics.filter(({ severity, code }) => severity === "warning" && !LACKING.test(code)) ?? [];
+    if (roomsOf(plan).length === 0) this.came = undefined;
+    const warnings = this.warnings().filter((one) => !LACKING.test(one.code) && !this.came?.has(diagnosticLine(one)));
     return [
       `PLAN NOW\n${JSON.stringify(this.store.json)}`,
       `ROOMS\n${roomLines(plan)}`,
@@ -410,12 +413,19 @@ export class Builder {
     return { text: `There is no tool ${call.name}.`, again: true };
   }
 
+  private warnings(): Diagnostic[] {
+    return this.store.plan?.diagnostics.filter(({ severity }) => severity === "warning") ?? [];
+  }
+
   private place(args: Json, houses: Houses, work: Work): Outcome {
     if (work.review && args.id !== undefined) return { text: "Not done: this is only a check of what is there.", again: false };
     const isNew = typeof args.id === "string" && args.id !== "";
     // Of a house that was only on its way to this one nothing is told.
     const before = isNew ? this.changesSince(true) : [...this.told, ...this.changesSince()];
     const text = this.store.text;
+    // Turned, a warning has other words. Those that came of the person's own changes stay to be mended.
+    const place = ({ code, location }: Diagnostic): string => `${code} ${location?.pointer}`;
+    const own = new Set(isNew ? [] : this.warnings().filter((one) => !this.came?.has(diagnosticLine(one))).map(place));
     const placed = placeAsAsked(args, houses, this.store);
     if (!placed.ok) {
       work.failed.push(placed.failed);
@@ -429,6 +439,7 @@ export class Builder {
     }
     this.told = [...before, ...placed.done];
     if (isNew) this.placed = args.id as string;
+    if (isNew || this.came) this.came = new Set(this.warnings().filter((one) => !own.has(place(one))).map(diagnosticLine));
     this.since = { json: this.store.json, plan: this.store.plan };
     work.replaced = true;
     return { text: placed.text, again: args.more === true };
