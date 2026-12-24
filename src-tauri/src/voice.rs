@@ -294,6 +294,19 @@ mod tests {
     }
 
     #[test]
+    fn says_only_what_it_is_given() {
+        assert_eq!(
+            written(LiveCommand::Aloud { text: "TELL: added hall".into() }),
+            [
+                json!({ "type": "conversation.item.create", "item": { "type": "message", "role": "system", "content": [{ "type": "input_text", "text": "TELL: added hall" }] } }),
+                json!({ "type": "response.create" })
+            ]
+        );
+        assert_eq!(written(LiveCommand::Audio(vec![1, 0, 2, 0])), [json!({ "type": "input_audio_buffer.append", "audio": "AQACAA==" })]);
+        assert!(written(LiveCommand::Close).is_empty());
+    }
+
+    #[test]
     fn events_reach_the_window_in_its_words() {
         let words = serde_json::to_value(LiveEvent::Words { speaker: Speaker::Voice, text: "In.".into() }).unwrap();
         assert_eq!(words, json!({ "type": "words", "speaker": "voice", "text": "In." }));

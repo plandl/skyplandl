@@ -27,7 +27,6 @@ jobs:
         run: npm run test:rust
       - if: runner.os == 'macOS'
         run: npm run package
-      - run: npm run electron:package
 
   # The README's one line, on computers of others: it fetches Node.js and Rust too. Then the installed app is started, and
   # the demo is checked in its window.

@@ -27,3 +27,19 @@ pub fn message_in(body: &[u8]) -> String {
         .and_then(|value| value["error"]["message"].as_str().map(String::from))
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_request_says_what_to_do() {
+        assert!(request_problem(401, "").contains("Set it again in Settings"));
+        assert!(request_problem(402, "").contains("out of credit"));
+        let refused = message_in(br#"{"error":{"message":"No realtime access."}}"#);
+        assert_eq!(request_problem(403, &refused), "OpenRouter does not let this key use the model: No realtime access.");
+        assert!(request_problem(503, "").contains("tried again"));
+        assert_eq!(message_in(b"<html>"), "");
+        assert!(request_problem(400, &"long ".repeat(500)).len() < 300);
+    }
+}

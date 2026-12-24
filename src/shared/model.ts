@@ -25,7 +25,7 @@ export interface ModelRequest {
 export type ModelEvent =
   | { type: "call"; call: ToolCall }
   | { type: "text"; delta: string }
-  /** The last one, from the main process: nothing comes after it. */
+  /** The last one, from the app: nothing comes after it. */
   | { type: "end" }
   | { type: "usage"; cost: number; input: number; cached: number; output: number }
   | { type: "reasoning"; details: unknown[] };

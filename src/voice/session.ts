@@ -190,8 +190,7 @@ export class VoiceSession {
   }
 }
 
-/** Electron puts "Error invoking remote method 'x': Error: " before what the main process said. */
+/** What the app said, which comes as a text, or an error of the page itself. */
 export function message(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, "");
+  return error instanceof Error ? error.message : String(error);
 }

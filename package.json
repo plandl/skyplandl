@@ -1,6 +1,5 @@
 {
   "name": "skyplandl",
-  "productName": "SkyPlanDL",
   "version": "0.2.0",
   "private": true,
   "description": "Talk, and a floor plan is built as you speak",
@@ -12,7 +11,6 @@
     "url": "git+https://github.com/plandl/skyplandl.git"
   },
   "type": "module",
-  "main": "dist/main.cjs",
   "engines": {
     "node": ">=22.18"
   },
@@ -28,19 +26,9 @@
     "check:demo": "node scripts/check-demo.mjs",
     "check:hand": "node scripts/check-hand.mjs",
     "check:models": "node scripts/check-models.mjs",
-    "check:voice": "node scripts/check-voice.mjs",
-    "electron:build": "node scripts/electron-build.mjs",
-    "electron": "npm run electron:build && electron .",
-    "electron:demo": "npm run electron:build && electron . --demo",
-    "electron:package": "npm run electron:build && node scripts/electron-package.mjs",
-    "electron:check": "node scripts/electron-check.mjs",
-    "electron:check-voice": "node scripts/electron-check-voice.mjs"
-  },
-  "dependencies": {
-    "@napi-rs/keyring": "^2.1.3"
+    "check:voice": "node scripts/check-voice.mjs"
   },
   "devDependencies": {
-    "@electron/packager": "^20.3.1",
     "@plandl/3d": "^0.12.1",
     "@plandl/core": "^0.12.1",
     "@plandl/svg": "^0.12.1",
@@ -49,8 +37,6 @@
     "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
-    "@types/ws": "^8.18.2",
-    "electron": "^45.8.2",
     "esbuild": "^0.28.2",
     "three": "^0.187.0",
     "typescript": "^7.1.2",

@@ -123,7 +123,6 @@ Short orders such as "undo" and "show me in 3D" are carried out at once, without
 | `src-tauri` | The app's process, in Rust with [Tauri](https://tauri.app): the key, the network, files |
 | `src/voice` | The microphone, playing the voice, the session |
 | `src/window` | The window, and moving things by hand |
-| `src/main`, `src/renderer` | The first version of the app, with Electron: see below |
 | `src/demo` | The scripted conversation, and a model that answers from it |
 
 The language, the checker, the drawing and the 3D view are PlanDL's: `@plandl/core`, `@plandl/svg`, `@plandl/3d` and `@plandl/viewer`.
@@ -132,8 +131,8 @@ The language, the checker, the drawing and the 3D view are PlanDL's: `@plandl/co
 
 ```sh
 npm run check        # types
-npm test             # the engine and the protocols, with simulated models
-npm run test:rust    # the app's process
+npm test             # the engine, with simulated models
+npm run test:rust    # the app's process, and the protocols of the models
 
 npm run build:drive  # the app, made to be driven by the checks; then:
 npm run check:demo   # the demo in the real window
@@ -143,10 +142,6 @@ npm run check:voice  # recorded speech through the microphone's way to a stand-i
 ```
 
 None of these needs a key or costs anything. [docs/release.md](docs/release.md) says what a downloadable build and Windows need.
-
-### The Electron version
-
-The app was first made with Electron. That version is still here, with the same engine and voice, an older window and no moving by hand: `npm run electron` starts it, `npm run electron:demo` plays its demo, `npm run electron:package` makes an app in `release/`, and `npm run electron:build` before `npm run electron:check` and `npm run electron:check-voice` tests it.
 
 ## License
 
