@@ -82,7 +82,8 @@ function faces({ front, street, living, turn }: Placement, wishes: Wishes, isNew
   const told: string[] = [];
   const wanted = wishes.front === "street" ? street : (wishes.front ?? (isNew ? street : undefined));
   const moved = turn.quarters !== 0 || turn.mirror;
-  if (front && wanted && front !== wanted) told.push(`its front door is ${at(front)}, not ${wanted === street ? "towards the street" : at(wanted)}: that way it does not stand on this land as well`);
+  // Where the living room was to look somewhere, that can be the reason as well as the land.
+  if (front && wanted && front !== wanted) told.push(`its front door is ${at(front)}, not ${wanted === street ? "towards the street" : at(wanted)}${wishes.living ? "" : ": that way it does not stand on this land as well"}`);
   else if (front && (wishes.front || (!isNew && moved))) told.push(front === street ? "its front door is towards the street" : `its front door is ${at(front)}`);
   const [most] = living;
   if (wishes.living && most) told.push(`its living room looks ${most === "top" || most === "bottom" ? `to the ${most}` : most}`);
