@@ -69,6 +69,8 @@ You can also type instead of talking, in the box beside the microphone.
 
 **Choose the model that draws** in Settings (⌘, or Ctrl+,), next to the key. Each says what an hour costs and what to expect: the cheapest make mistakes. It holds from your next words and is remembered. The voice is always Muse: in our trials no other wrote down the words while they were being said.
 
+**Changes are animated** in 2D and in 3D: walls draw themselves or rise from the ground, furniture drops into place, what moves glides. It takes less than a second and holds nothing up. Turn it off with Animate changes in Settings; it is also off when the computer is set to reduce motion.
+
 ## Move things yourself
 
 A new plan starts from the land: an empty plot. Drag its fences and corners to its size, or say how big it is; the house is built on it as you talk.
@@ -138,6 +140,7 @@ npm run test:rust    # the app's process, and the protocols of the models
 npm run build:drive  # the app, made to be driven by the checks; then:
 npm run check:demo   # the demo in the real window
 npm run check:hand   # moving things by hand, also while the plan is being changed
+npm run check:motion # changes in motion: they end as the plan is, whatever comes meanwhile
 npm run check:models # choosing the model that draws, with a stand-in for OpenRouter
 npm run check:voice  # recorded speech through the microphone's way to a stand-in for OpenRouter (macOS)
 ```
