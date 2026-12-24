@@ -6,3 +6,7 @@ release/
 .env*
 src-tauri/target/
 src-tauri/gen/
+# A file of house plans, put here to try the app with it.
+plans.json
+plans-*.json
+*-plans.json

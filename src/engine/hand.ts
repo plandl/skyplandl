@@ -161,14 +161,14 @@ export function centreOf(item: ResolvedFurniture | ResolvedOpening): Point {
 
 /**
  * The furniture, doors and windows with the JSON each was read from. The compiler keeps the order of the file, so the
- * n-th sofa resolved is the n-th sofa written; where the two do not agree (options, groups), the kind is left out.
+ * n-th sofa resolved is the n-th sofa written; where the two do not agree, the kind is left out.
  */
 export function placedIn({ plan, key: top }: House, json: Json): Placed[] {
   const kinds = new Set([...plan.furniture, ...plan.openings].map(({ type }) => type.toLowerCase()));
   const found = new Map<string, { keys: string[]; object: Json }[]>();
   const look = (object: Json, keys: string[]): void => {
     for (const [key, value] of Object.entries(object)) {
-      if (!isObject(value)) continue;
+      if (!isObject(value) || !isPicked(plan, key)) continue;
       const kind = key.split(":")[0]!;
       if (kinds.has(kind)) {
         if (!found.has(kind)) found.set(kind, []);
@@ -191,13 +191,18 @@ export function placedIn({ plan, key: top }: House, json: Json): Placed[] {
   return placed;
 }
 
+/** Whether an object is in the plan as its options are picked: "terrace:Porch:Outside:Covered" needs Covered. */
+function isPicked({ options }: ResolvedPlan, key: string): boolean {
+  return key.split(":").slice(2).every((option, index) => index % 2 === 0 || (options?.picked.includes(option) ?? true));
+}
+
 /** The rooms, terraces, stairs and voids with the keys to each in the plan's JSON. */
 export function spacesIn({ plan, key: top }: House, json: Json): Space[] {
   return spaces(plan).flatMap((room) => {
     const place = room.storey === undefined ? [top] : [top, `storey:${room.storey}`];
     for (const at of [place, [top]]) {
       const inside = read(json, at);
-      const key = isObject(inside) && ["room", "terrace", "stair", "void"].map((kind) => `${kind}:${room.name}`).find((one) => one in inside);
+      const key = isObject(inside) && Object.keys(inside).find((one) => /^(room|terrace|stair|void):/.test(one) && one.split(":")[1] === room.name && isPicked(plan, one));
       if (key) return [{ keys: [...at, key], room }];
     }
     return [];

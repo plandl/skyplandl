@@ -82,7 +82,8 @@ export const sky: SkyApi = {
     open: () => invoke<FileResult>("files_open"),
     save: (text, path, name) => invoke<FileResult>("files_save", { text, path, name }),
     recent: () => invoke<FileResult[]>("files_recent"),
-    reopen: (path) => invoke<FileResult>("files_reopen", { path })
+    reopen: (path) => invoke<FileResult>("files_reopen", { path }),
+    houses: async () => new TextDecoder().decode(await invoke<ArrayBuffer>("files_houses"))
   },
   setDocument: (title, unsaved) => void invoke("window_document", { title, unsaved }),
   onMenu: (listener) => void listen<MenuCommand>("menu", ({ payload }) => listener(payload)),
