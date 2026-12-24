@@ -3,9 +3,10 @@
 // (0.13.0) can count an offset from the wrong stretch, and the piece lands elsewhere or outside. So every piece is
 // compared with where it stood, and put there.
 
-import { formatPlan, orientPlan, resolveSource } from "@plandl/core";
+import { formatPlan, orientPlan, pickOption, resolveSource } from "@plandl/core";
 import { FIXED_FURNITURE } from "@plandl/core/internal";
 import type { FurnitureType, ResolvedPlan } from "@plandl/core";
+import { groupsPicking, isThere, optionsOf, pickedIn, wallsVary } from "./options.ts";
 import { isObject, pointerKeys } from "./plan.ts";
 import type { Json } from "./plan.ts";
 
@@ -57,8 +58,14 @@ interface Read {
   wrong: Set<string>;
 }
 
+/** The last plans read: a house is tried in several ways, each time from the same plan. */
+const lately = new Map<string, Read>();
+
 function readPlan(json: Json): Read {
-  const { plan, document } = resolveSource(formatPlan(json));
+  const text = formatPlan(json);
+  const known = lately.get(text);
+  if (known) return known;
+  const { plan, document } = resolveSource(text);
   const pieces = new Map<string, Piece>();
   const put = (line: number, side: string, points: readonly { x: number; y: number }[]): void => {
     const pointer = document.json?.pointers[line - 1];
@@ -74,7 +81,10 @@ function readPlan(json: Json): Read {
   }
   for (const { location, side, start, end, inferred } of plan.openings) if (!inferred) put(location.line, side, [start, end]);
   const wrong = new Set(plan.diagnostics.flatMap(({ severity, location }) => (severity === "error" && location?.pointer !== undefined ? [location.pointer] : [])));
-  return { plan, pieces, wrong };
+  const read = { plan, pieces, wrong };
+  lately.set(text, read);
+  if (lately.size > 8) lately.delete(lately.keys().next().value!);
+  return read;
 }
 
 const at = (json: Json, pointer: string): unknown => pointerKeys(pointer).reduce<unknown>((inside, key) => (isObject(inside) ? inside[key] : undefined), json);
@@ -104,15 +114,81 @@ export function turnPlan(json: Json, turn: Turn): Turned | undefined {
   const text = orientPlan(formatPlan(json), turn.quarters, turn.mirror);
   if (text === undefined) return undefined;
   const next = JSON.parse(text) as Json;
+  const seen = new Set<string>();
+  const lost = repair(json, next, turn, seen);
+  // What is there only with an option that is not picked now has to be right as well: it can be picked later.
+  const setup = optionsOf(json);
+  const picked = pickedIn(setup);
+  const key = Object.keys(json).find((one) => one.startsWith("plan:"))!;
+  const [plan, after] = [json[key] as Json, next[key] as Json];
+  let others = setup.options.filter((one) => !picked.includes(one) && JSON.stringify(plan).includes(`:${one}"`));
+  const apart = wallsVary(plan);
+  while (others.length > 0) {
+    // As many at once as can be picked together: each reading of a plan takes its time.
+    const together = others.reduce((all, option, index) => {
+      if (apart && index > 0) return all;
+      const more = pickOption(setup, all, option, true);
+      return all.every((one) => picked.includes(one) || more.includes(one)) ? more : all;
+    }, [...picked]);
+    others = others.filter((one) => !together.includes(one));
+    lost.push(...withPicked(after, groupsPicking(plan, setup, together), () => repair({ ...json, [key]: { ...plan, ...groupsPicking(plan, setup, together) } }, next, turn, seen)));
+  }
+  return { json: next, lost };
+}
+
+/** Does something while a plan's groups pick other options. */
+function withPicked<T>(plan: Json, groups: Json, act: () => T): T {
+  const were = Object.keys(groups).map((group) => [group, plan[group]] as const);
+  Object.assign(plan, structuredClone(groups));
+  const result = act();
+  for (const [group, was] of were) {
+    if (was === undefined) delete plan[group];
+    else plan[group] = was;
+  }
+  return result;
+}
+
+/**
+ * Picks an option of a plan's file or leaves it out, and what stands there stays where it is: with a space gone that was
+ * merged with it, a wall can be measured from elsewhere. What comes with an option that is not picked is written for
+ * when that one is added to those picked now, by turnPlan too.
+ */
+export function switchOption(json: Json, option: string, on: boolean): Turned {
+  const key = Object.keys(json).find((one) => one.startsWith("plan:"))!;
+  const plan = json[key] as Json;
+  const setup = optionsOf(json);
+  const [was, now] = [pickedIn(setup), pickOption(setup, pickedIn(setup), option, on)];
+  const next = structuredClone({ ...json, [key]: { ...plan, ...groupsPicking(plan, setup, now) } });
+  if (!wallsVary(plan)) return { json: next, lost: [] };
+  const [still, after] = [{ quarters: 0, mirror: false }, next[key] as Json];
+  const there = (picked: readonly string[]) => (pointer: string): boolean => pointerKeys(pointer).every((one) => isThere(one, picked));
+  const lost = repair(json, next, still, new Set(), there(now));
+  for (const other of setup.options.filter((one) => one !== option && !was.includes(one) && !now.includes(one))) {
+    const [before, then] = [pickOption(setup, was, other, true), pickOption(setup, now, other, true)];
+    const from = { ...json, [key]: { ...plan, ...groupsPicking(plan, setup, before) } };
+    const own = (pointer: string): boolean => there(then)(pointer) && !there(then.filter((one) => one !== other))(pointer);
+    // The groups as they were are what the setup compares with, so those that change back are written too.
+    const groups = { ...Object.fromEntries(Object.keys(after).filter((one) => one.startsWith("group:")).map((one) => [one, plan[one] ?? after[one]])), ...groupsPicking(plan, setup, then) };
+    lost.push(...withPicked(after, groups, () => repair(from, next, still, new Set(), own)));
+  }
+  return { json: next, lost };
+}
+
+/**
+ * Puts what stands in the turned plan `next` where it stood in `json`, but for what was `seen` to before
+ * and what is not `ours`. Gives what had to be left out.
+ */
+function repair(json: Json, next: Json, turn: Turn, seen: Set<string>, ours: (pointer: string) => boolean = () => true): string[] {
   const before = readPlan(json);
-  const written = JSON.parse(text) as Json;
+  const written = structuredClone(next);
   let now = readPlan(next);
   // The turned plan starts at (0, 0) again: its rooms say how far that is.
   const rooms = (plan: ResolvedPlan): Box[] => [...plan.rooms, ...plan.terraces].map(({ bounds }) => bounds);
   const whole = (boxes: readonly Box[]): Box => boxOf(boxes.flatMap(({ minX, minY, maxX, maxY }) => [{ x: minX, y: minY }, { x: maxX, y: maxY }]));
   const [from, to] = [turnBox(whole(rooms(before.plan)), turn), whole(rooms(now.plan))];
-  const [byX, byY] = [to.minX - from.minX, to.minY - from.minY];
-  const wanted = new Map([...before.pieces].map(([pointer, { box, side }]) => {
+  // Not turned, it starts where it did, even if a terrace at its edge is gone.
+  const [byX, byY] = turn.quarters % 4 === 0 && !turn.mirror ? [0, 0] : [to.minX - from.minX, to.minY - from.minY];
+  const wanted = new Map([...before.pieces].filter(([pointer]) => !seen.has(pointer) && ours(pointer)).map(([pointer, { box, side }]) => {
     const turned = turnBox(box, turn);
     return [pointer, { side: sideAfter(side, turn), box: { minX: turned.minX + byX, maxX: turned.maxX + byX, minY: turned.minY + byY, maxY: turned.maxY + byY } }];
   }));
@@ -135,11 +211,12 @@ export function turnPlan(json: Json, turn: Turn): Turned | undefined {
     return left;
   };
   // A door on a slanted wall, too long for it by the tenth of a millimetre that was rounded.
-  const slanted = [...now.wrong].filter((pointer) => !wanted.has(pointer) && typeof (at(next, pointer) as Json | undefined)?.offset === "number");
+  const slanted = [...now.wrong].filter((pointer) => !wanted.has(pointer) && !seen.has(pointer) && ours(pointer) && typeof (at(next, pointer) as Json | undefined)?.offset === "number");
   put(new Map(slanted.map((pointer) => [pointer, [{ offset: Math.max(0, Math.floor((at(next, pointer) as Json).offset as number) - 1) }]])), () => true);
 
+  for (const pointer of wanted.keys()) seen.add(pointer);
   const off = [...wanted.keys()].filter((pointer) => !right(pointer));
-  if (off.length === 0) return { json: next, lost: [] };
+  if (off.length === 0) return [];
   const felt = feelWalls(next, now.plan, off);
   const waysFor = (pointer: string, slide: number): Json[] => placesFor(at(written, pointer) as Json, pointer, wanted.get(pointer)!, felt, slide);
   const left = put(new Map(off.map((pointer) => [pointer, waysFor(pointer, 0)])), right).filter((pointer) => now.wrong.has(pointer));
@@ -147,7 +224,7 @@ export function turnPlan(json: Json, turn: Turn): Turned | undefined {
   const stands = (pointer: string): boolean => !now.wrong.has(pointer);
   const lost = put(new Map(left.map((pointer) => [pointer, isOpening(pointer) ? [] : waysFor(pointer, SLIDE)])), stands).filter((pointer) => !isOpening(pointer));
   for (const pointer of lost) write(next, pointer, undefined);
-  return { json: next, lost };
+  return lost;
 }
 
 function write(json: Json, pointer: string, value: Json | undefined): void {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { formatPlan, resolveSource } from "@plandl/core";
 import { Builder } from "../src/engine/builder.ts";
 import type { StepReport } from "../src/engine/builder.ts";
 import { roomsOf } from "../src/engine/house.ts";
@@ -10,20 +11,9 @@ import type { Json } from "../src/engine/plan.ts";
 import { instructions, SYSTEM_PROMPT, TOOLS } from "../src/engine/prompt.ts";
 import { Transcript } from "../src/engine/transcript.ts";
 import type { ModelRequest } from "../src/shared/model.ts";
+import { switchOption, turnPlan } from "../src/engine/turn.ts";
+import { entry, FILE } from "./houses.ts";
 
-/** Invented for these tests: a hall and living room with a kitchen beside them, as wide as asked. */
-function entry(id: string, width: number, about: Json): Json {
-  const plan: Json = {
-    grid: { lines_x: [5000, width], lines_y: [4000] },
-    "group:Outside": { pick: "any", default: ["Porch"] },
-    "room:Living": { type: "living", x: [0, 1], y: [0, 1], window: { wall: "top", offset: 1500, width: 2000 }, sofa: { wall: "left", offset: 800, width: 2200 } },
-    "room:Kitchen": { type: "kitchen", x: [1, 2], y: [0, 1], sink: { wall: "top", offset: 600, width: 800 }, "table:1:Outside:Porch": { wall: "right", offset: 1000, width: 900 }, "fridge:1:Outside:Yard": { wall: "bottom", offset: 100, width: 600 } },
-    "door:Living-Kitchen": { between: ["Living", "Kitchen"], width: 900 },
-    "door:outside-Living": { between: ["outside", "Living"], side: "bottom", width: 1000 }
-  };
-  return { id, name: `House ${id}`, description: "Invented.", style: "modern", properties: { storeys: 1, bedrooms: 1, bathrooms: 1, area: 30, shape: "rectangle", orientation: { living: ["back"] }, features: [], ...about }, plandl: { version: "1.0", "plan:House": plan } };
-}
-const FILE = { version: 1, plans: [entry("a", 8000, {}), entry("b", 9000, { bedrooms: 3, features: ["sauna"] }), entry("c", 17000, { bedrooms: 3, storeys: 2 })] };
 const read = (): Houses => readHouses(JSON.stringify(FILE)).houses!;
 
 function setup(replies: [string, Json][][], houses: Houses | undefined = read()) {
@@ -99,6 +89,58 @@ test("a house is found, placed, turned and switched, each one step to undo", asy
   assert.equal(roomsOf(store.plan).length, 0);
 });
 
+test("the suggested land grows for a house, and the person's own does not", async () => {
+  const wide = readHouses(JSON.stringify({ version: 1, plans: [entry("w", 26000, {})] })).houses!;
+  const suggested = setup([[["place_house", { id: "w" }]]], wide);
+  await suggested.say("that one");
+  assert.match(suggested.reports[0]!.done.at(-1)!, /^made the land \d+ by \d+ metres/);
+  assert.deepEqual(errors(suggested.store), []);
+  const own = setup([[["change_plan", { patch: { "plot:Plot": { points: [[0, 0], [18000, 0], [18000, 20000], [0, 20000]], "gate:Front": { offset: 8000 } } } }]], [["place_house", { id: "w" }]]], wide);
+  await own.say("the plot is 18 by 20");
+  await own.say("that one");
+  assert.match(own.reports[1]!.failed[0]!, /the land is 18 x 20 m\. It does not fit/);
+});
+
+test("a house stands clear of a tree and inside a slanted fence", async () => {
+  const { store, say } = setup([[["change_plan", { patch: { "plot:Plot": { points: [[0, 0], [20000, 0], [14000, 24000], [0, 24000]], "tree:1": { at: [7000, 8000], width: 4000, type: "deciduous" } } } }]], [["place_house", { id: "a" }]]]);
+  await say("a slanted plot with a tree");
+  await say("that one");
+  assert.equal(roomsOf(store.plan).length, 2);
+  assert.deepEqual(errors(store), []);
+});
+
+test("what is there only with an option not picked is turned right too", async () => {
+  const { store, say } = setup([[["place_house", { id: "a", turn: 90, mirror: true }]], [["place_house", { options: { Yard: true } }]]]);
+  await say("that one");
+  await say("the yard");
+  assert.deepEqual(errors(store), []);
+  assert.ok(store.plan!.plans![0]!.plan.furniture.some(({ type }) => type === "FRIDGE"));
+});
+
+test("what stands on a terrace stays there when the terrace merged with it goes", () => {
+  const { plandl } = entry("m", 8000, {}) as { plandl: Json };
+  Object.assign(plandl["plan:House"] as Json, {
+    grid: { lines_x: [5000, 8000], lines_y: [2000, 6000] },
+    "room:Living": { type: "living", x: [0, 1], y: [1, 2] },
+    "room:Kitchen": { type: "kitchen", x: [1, 2], y: [1, 2] },
+    "terrace:Side:Outside:Porch": { x: [0, 1], y: [0, 1], merge: ["Deck"] },
+    "terrace:Deck": { x: [1, 2], y: [0, 1], bench: { wall: "bottom", offset: 800, width: 1200, depth: 400 } },
+    "door:outside-Living": { between: ["outside", "Living"], side: "left", width: 1000 }
+  });
+  const bench = (json: Json): number[] => {
+    const { plan } = resolveSource(formatPlan(json));
+    assert.deepEqual(plan.diagnostics.filter(({ severity }) => severity === "error"), []);
+    return plan.furniture.find(({ type }) => type === "BENCH")!.footprint.flatMap(({ x, y }) => [Math.round(x), Math.round(y)]);
+  };
+  for (const mirror of [false, true]) for (const quarters of [0, 1, 2, 3]) {
+    const { json } = turnPlan(plandl, { quarters, mirror })!;
+    const off = switchOption(json, "Porch", false);
+    assert.deepEqual(off.lost, []);
+    assert.deepEqual(bench(off.json), bench(json), `${quarters} ${mirror}`);
+    assert.deepEqual(bench(switchOption(off.json, "Porch", true).json), bench(json), `${quarters} ${mirror}, back`);
+  }
+});
+
 test("a house is placed in every orientation, and one that is unknown is not", async () => {
   for (const mirror of [false, true]) for (const turn of [0, 90, 180, 270]) {
     const { store, say } = setup([[["place_house", { id: "a", turn, mirror }]]]);
@@ -106,7 +148,8 @@ test("a house is placed in every orientation, and one that is unknown is not", a
     assert.equal(roomsOf(store.plan).length, 2, `${turn} ${mirror}`);
     assert.deepEqual(errors(store), []);
   }
-  const { store, say } = setup([[["place_house", { id: "z" }]]]);
+  const { store, reports, say } = setup([[["place_house", { id: "z" }]]]);
   await say("that one");
+  assert.match(reports[0]!.failed[0]!, /There is no house z/, "told, though the model has let it be");
   assert.equal(roomsOf(store.plan).length, 0);
 });

@@ -96,6 +96,8 @@ interface Work {
   houses: Houses | undefined;
   /** The house was replaced or turned in this answer: what else it changes was written for the plan before. */
   replaced: boolean;
+  /** Why the last house could not be placed: told if the model does no more about it. */
+  refused: string | undefined;
 }
 
 export class Builder {
@@ -282,7 +284,7 @@ export class Builder {
     const houses = this.houses();
     const { system, review: check, tools } = instructions(houses);
     const messages: Message[] = [{ role: "system", content: system }, { role: "user", content: this.context(words, review ? check : undefined, selected) }];
-    const work: Work = { report, failed: [], mended: false, review, houses, replaced: false };
+    const work: Work = { report, failed: [], mended: false, review, houses, replaced: false, refused: undefined };
     let searches = 0;
     for (let round = 0; round < ROUNDS; round += 1) {
       const calls: ToolCall[] = [];
@@ -306,6 +308,7 @@ export class Builder {
       const again = results.some((result) => result.again);
       if (!again || signal.aborted || round === ROUNDS - 1) {
         report.failed.push(...work.failed);
+        if (work.refused && work.failed.length === 0 && report.say.length === 0) report.failed.push(work.refused);
         return;
       }
       work.failed = [];
@@ -416,8 +419,10 @@ export class Builder {
     const placed = placeAsAsked(args, houses, this.store);
     if (!placed.ok) {
       work.failed.push(placed.failed);
+      work.refused = placed.failed;
       return { text: placed.text, again: true };
     }
+    work.refused = undefined;
     if (this.store.text === text) {
       work.report.done.push(...placed.done);
       return { text: placed.text, again: args.more === true };

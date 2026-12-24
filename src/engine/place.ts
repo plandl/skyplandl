@@ -2,13 +2,14 @@
 // turned in its own file (turn.ts), so its plan reads as it is drawn. Which way it turns and where it stands is worked
 // out here, from the street, the garden or the sun, and the room inside the fence; PlanDL then checks the whole file.
 
-import { formatPlan, optionSetup, parsePlan, pickOption, resolveSource } from "@plandl/core";
-import type { OptionSetup, ResolvedPlan } from "@plandl/core";
+import { formatPlan, resolveSource } from "@plandl/core";
+import type { Point, ResolvedPlan } from "@plandl/core";
 import { built, EMPTY_PLOT, housesOf, planKeys, plotKey, withoutLostPaths } from "./house.ts";
 import { planOf } from "./houses.ts";
+import { optionsOf, pickedIn } from "./options.ts";
 import { checked, diagnosticLine, isObject } from "./plan.ts";
 import type { Json, Version } from "./plan.ts";
-import { sideAfter, turnPlan } from "./turn.ts";
+import { sideAfter, switchOption, turnPlan } from "./turn.ts";
 import type { Side, Turn } from "./turn.ts";
 
 export const SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
@@ -37,6 +38,8 @@ export interface Placement extends Version {
   lost: string[];
   /** The land was only the app's own suggestion, and too small: it was made larger. */
   land?: [number, number];
+  /** There was no way left on the land for a path to it: that was taken up. */
+  pathless?: boolean;
 }
 
 export type PlaceResult = ({ ok: true } & Placement) | { ok: false; why: string };
@@ -56,8 +59,15 @@ const MARGIN = 1000;
 const FRONT = 7000;
 /** Round a house on land that is made for it. */
 const AROUND = 5000;
-/** Positions tried until PlanDL finds nothing wrong, over all the ways a house is turned. */
+/** Kept free about the middle of a tree. */
+const TRUNK = 400;
+/** Where the first places will not do, the land is searched at steps of this. */
+const STEP = 1000;
+/** Positions given to PlanDL to check, for each way a house is turned, and over all of them. */
+const PLACES = 4;
 const TRIES = 14;
+
+const steps = (from: number, to: number): number[] => (to < from ? [] : [...Array.from({ length: Math.floor((to - from) / STEP) + 1 }, (_, index) => from + index * STEP), down(to)]);
 
 /** A plan by itself: which side its front door is on, where its living room's glass looks, and the ground it takes. */
 interface Facing {
@@ -100,6 +110,9 @@ const opposite = (side: Side): Side => sideAfter(side, { quarters: 2, mirror: fa
 
 interface Site {
   bounds: Rect;
+  points: readonly Point[];
+  /** What a house cannot stand on: trunks of trees, other buildings, the pool. */
+  taken: Rect[];
   street: Side | undefined;
   /** How much sun comes from each side, from -1 to 1, where the land says which way north is. */
   sun: Record<Side, number> | undefined;
@@ -114,7 +127,12 @@ function siteOf(plan: ResolvedPlan | undefined, house: string): Site | undefined
   const street = inward && (Math.abs(inward.x) > Math.abs(inward.y) ? (inward.x > 0 ? "left" : "right") : inward.y > 0 ? "bottom" : "top");
   const { north } = plot;
   const sun = north === undefined ? undefined : (Object.fromEntries(SIDES.map((side, index) => [side, -Math.cos(((index * 90 - north) * Math.PI) / 180)])) as Record<Side, number>);
-  return { bounds: plot.bounds, street, sun };
+  const trunks = plan.furniture.filter(({ type }) => type === "TREE").map(({ footprint }) => {
+    const [x, y] = (["x", "y"] as const).map((axis) => (Math.min(...footprint.map((one) => one[axis])) + Math.max(...footprint.map((one) => one[axis]))) / 2) as [number, number];
+    return { minX: x - TRUNK, maxX: x + TRUNK, minY: y - TRUNK, maxY: y + TRUNK };
+  });
+  const others = (plan.sockets ?? []).filter(({ name }) => name !== house).map(({ bounds }) => bounds);
+  return { bounds: plot.bounds, points: plot.points, taken: [...trunks, ...others], street, sun };
 }
 
 /** How well a house so turned suits the land and what was asked: what was asked counts most, then the street, then the sun. */
@@ -136,11 +154,32 @@ function suits({ front, living, size }: Facing, turn: Turn, wishes: Wishes, site
 }
 
 const metres = (length: number): string => String(Math.round(length / 100) / 10);
-const down = (value: number): number => Math.round(value / 50) * 50;
+const down = (value: number): number => Math.floor(value / 50) * 50;
 const between = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 
+/** Whether a house so placed is on the land with this much free about it, and on nothing that is there. */
+function isFree({ points, taken }: Site, [x, y]: [number, number], [width, depth]: [number, number], margin: number): boolean {
+  if (taken.some((one) => x < one.maxX && x + width > one.minX && y < one.maxY && y + depth > one.minY)) return false;
+  const [minX, maxX, minY, maxY] = [x - margin, x + width + margin, y - margin, y + depth + margin];
+  const inside = (px: number, py: number): boolean => {
+    let odd = false;
+    points.forEach((a, index) => {
+      const b = points[(index + 1) % points.length]!;
+      // On the fence counts as inside.
+      const off = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+      if (a.y > py !== b.y > py && off > 0 === b.y > a.y) odd = !odd;
+    });
+    return odd;
+  };
+  const IN = 1;
+  if (![[minX + IN, minY + IN], [maxX - IN, minY + IN], [maxX - IN, maxY - IN], [minX + IN, maxY - IN]].every(([px, py]) => inside(px!, py!))) return false;
+  // No corner of the land reaches into the house.
+  return !points.some((one) => one.x > minX + IN && one.x < maxX - IN && one.y > minY + IN && one.y < maxY - IN);
+}
+
 /** Where to stand a house of this size, its bottom left corner, the best first. */
-function spots([width, depth]: [number, number], site: Site, stood: Rect | undefined): [number, number][] {
+function spots(size: [number, number], site: Site, stood: Rect | undefined): [number, number][] {
+  const [width, depth] = size;
   const { bounds, street = "bottom" } = site;
   const across = street === "bottom" || street === "top";
   const [wide, deep] = across ? [bounds.maxX - bounds.minX, bounds.maxY - bounds.minY] : [bounds.maxY - bounds.minY, bounds.maxX - bounds.minX];
@@ -164,36 +203,45 @@ function spots([width, depth]: [number, number], site: Site, stood: Rect | undef
   const alongs = [side / 2, side - edge(side), edge(side)];
   const backs = [between(Math.min(FRONT, rest / 2), edge(rest), rest - edge(rest)), rest - edge(rest), edge(rest)];
   for (const back of backs) for (const along of alongs) places.push(at(along, back));
-  return places.filter((place, index) => places.findIndex((other) => other[0] === place[0] && other[1] === place[1]) === index);
-}
-
-/** Every option of a plan, by the setup PlanDL reads from it. */
-function setupOf(key: string, plan: unknown): OptionSetup {
-  return optionSetup(parsePlan(formatPlan(alone(key, plan))).document);
+  // Then all over the land, the nearest to the best place first.
+  const [bestX, bestY] = places[0]!;
+  const grid: [number, number][] = [];
+  for (const x of steps(bounds.minX, bounds.maxX - width)) for (const y of steps(bounds.minY, bounds.maxY - depth)) grid.push([x, y]);
+  grid.sort((a, b) => Math.hypot(a[0] - bestX, a[1] - bestY) - Math.hypot(b[0] - bestX, b[1] - bestY));
+  const all = [...places, ...grid];
+  const good = all.filter((place) => isFree(site, place, size, Math.min(MARGIN, Math.max(0, side / 2), Math.max(0, rest / 2)) - 50));
+  const tight = all.filter((place) => isFree(site, place, size, 0));
+  return [...good, ...tight].filter((place, index, list) => list.findIndex((other) => other[0] === place[0] && other[1] === place[1]) === index).slice(0, PLACES);
 }
 
 const plain = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** The plan with options picked by default, which is what is drawn; or what is wrong with the wish. */
-function pick(key: string, plan: Json, wanted: Record<string, boolean>): { plan: Json; switched: [string, boolean][]; options: [string, boolean][] } | string {
-  const setup = setupOf(key, plan);
-  const before = setup.groups.flatMap(({ defaults }) => defaults);
+function pick(key: string, plan: Json, wanted: Record<string, boolean>): { plan: Json; switched: [string, boolean][]; options: [string, boolean][]; lost: string[] } | string {
+  const setup = optionsOf(alone(key, plan));
+  const before = pickedIn(setup);
   let picked = before;
+  let now = alone(key, plan);
+  const lost: string[] = [];
   for (const [asked, on] of Object.entries(wanted)) {
     const option = setup.options.find((one) => plain(one) === plain(asked));
     if (!option) return setup.options.length > 0 ? `There is no option ${asked}. The options are ${setup.options.join(", ")}.` : "This house has no options.";
+    if (picked.includes(option) === on) continue;
     if (!on && setup.groupOf.get(option)!.pick === "ONE") return `One of ${setup.groupOf.get(option)!.options.join(", ")} is always picked: pick another instead.`;
-    picked = pickOption(setup, picked, option, on);
-  }
-  const next: Json = { ...plan };
-  for (const { name, pick: how, options, defaults } of setup.groups) {
-    const now = options.filter((option) => picked.includes(option));
-    if (name === undefined || now.join() === defaults.join()) continue;
-    const old = next[`group:${name}`];
-    next[`group:${name}`] = { ...(isObject(old) ? old : {}), default: how === "ONE" ? now[0] : now };
+    const next = switchOption(now, option, on);
+    now = next.json;
+    lost.push(...next.lost);
+    picked = pickedIn(optionsOf(now));
   }
   const options = setup.options.map((option): [string, boolean] => [option, picked.includes(option)]);
-  return { plan: next, options, switched: options.filter(([option, on]) => before.includes(option) !== on) };
+  return { plan: now[key] as Json, options, switched: options.filter(([option, on]) => before.includes(option) !== on), lost };
+}
+
+/** The land with a path from its gate to the house, where it has a gate and no such path. */
+function withPath(land: Json, house: string): Json {
+  const gate = Object.keys(land).find((key) => key.startsWith("gate:"))?.slice("gate:".length);
+  const has = Object.entries(land).some(([key, value]) => /^path(:|$)/.test(key) && isObject(value) && (value.to === house || value.from === house));
+  return has || !gate ? land : { ...land, [`path:To${house}`]: { from: gate, to: house, width: 1200 } };
 }
 
 const ALL: Turn[] = [false, true].flatMap((mirror) => [0, 1, 2, 3].map((quarters) => ({ quarters, mirror })));
@@ -233,7 +281,7 @@ export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: W
   const ranked = (on: Site | undefined): typeof ways => [...ways].sort((a, b) => suits(b.faces, b.turn, wishes, on) - suits(a.faces, a.turn, wishes, on));
 
   const finish = (version: Version, { turn, faces }: (typeof ways)[number], lost: string[], larger?: [number, number]): PlaceResult => ({
-    ok: true, ...version, turn, front: faces.front, street: site?.street, living: most(faces.living), switched: options.switched, options: options.options, lost, ...(larger ? { land: larger } : {})
+    ok: true, ...version, turn, front: faces.front, street: site?.street, living: most(faces.living), switched: options.switched, options: options.options, lost: [...options.lost, ...lost], ...(larger ? { land: larger } : {})
   });
   let problem = "";
   if (!land || !site) {
@@ -255,6 +303,8 @@ export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: W
 
   const attempt = (file: Json, on: Site, larger?: [number, number]): PlaceResult | undefined => {
     let tries = 0;
+    /** It stands, but no path reaches its door: only where there is no better place is it left without one. */
+    let without: (() => PlaceResult) | undefined;
     for (const way of ranked(on).filter(({ faces }) => roomOn(on, faces.size))) {
       const same = way.turn.quarters === 0 && !way.turn.mirror;
       const made = turnPlan(alone(key, house), way.turn);
@@ -262,18 +312,24 @@ export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: W
       const base = built({ ...file, [key]: made.json[key] });
       const entry = buildingOf(base);
       if (!entry) continue;
+      // The house before may have left no room for one.
+      if (found) base[land] = withPath(base[land] as Json, entry[0].slice("building:".length));
       const { rotate: _r, mirror: _m, size: _s, ...kept } = entry[1];
       // Switching an option leaves the house where it is, as long as it fits there.
       const { from: _f, anchor: _a, ...loose } = kept;
       const places = [...(same && !found && !rotate && !flip ? [kept] : []), ...spots(way.faces.size, on, larger ? undefined : stood).map((at) => ({ ...loose, at }))];
       for (const place of places) {
-        if ((tries += 1) > TRIES) return undefined;
-        const { errors, ...version } = checked({ ...base, [land]: { ...(base[land] as Json), [entry[0]]: place } }, tries > 6 ? [withoutLostPaths] : []);
+        if ((tries += 1) > TRIES) return without?.();
+        const put = { ...base, [land]: { ...(base[land] as Json), [entry[0]]: place } };
+        const { errors, ...version } = checked(put, []);
         if (errors.length === 0) return finish(version, way, made.lost, larger);
         problem ||= diagnosticLine(errors[0]!);
+        if (without || !errors.every(({ code }) => code === "PATH_NO_ROUTE")) continue;
+        const { errors: more, ...pathless } = checked(put, [withoutLostPaths]);
+        if (more.length === 0) without = () => ({ ...finish(pathless, way, made.lost, larger), pathless: true });
       }
     }
-    return undefined;
+    return without?.();
   };
   const placed = attempt(json, site);
   if (placed) return placed;
@@ -283,11 +339,12 @@ export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: W
   const suggested = JSON.stringify((json[land] as Json).points) === JSON.stringify((EMPTY_PLOT["plot:Plot"] as Json).points);
   if (suggested && !ways.some(({ faces }) => roomOn(site, faces.size))) {
     const larger: [number, number] = [Math.max(maxX, Math.ceil((width + 2 * AROUND) / 1000) * 1000), Math.max(maxY, Math.ceil((depth + FRONT + AROUND) / 1000) * 1000)];
-    const plot: Json = { ...(json[land] as Json), points: [[0, 0], [larger[0], 0], larger, [0, larger[1]]] };
-    const wide = attempt({ ...json, [land]: plot }, { ...site, bounds: { minX: 0, minY: 0, maxX: larger[0], maxY: larger[1] } }, larger);
+    const corners = [[0, 0], [larger[0], 0], larger, [0, larger[1]]] as const;
+    const plot: Json = { ...(json[land] as Json), points: corners };
+    const wide = attempt({ ...json, [land]: plot }, { ...site, points: corners.map(([x, y]) => ({ x, y })), bounds: { minX: 0, minY: 0, maxX: larger[0], maxY: larger[1] } }, larger);
     if (wide) return wide;
   }
   if (!ways.some(({ faces }) => roomOn(site, faces.size))) return no(`${small} It does not fit${fixed ? " turned that way" : ", however it is turned"}.`);
-  return no(`There is no free place on the land for it. ${small} ${problem}`);
+  return no(`There is no free place on the land for it. ${small} ${problem}`.trim());
 }
 

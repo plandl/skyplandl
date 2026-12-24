@@ -6,6 +6,7 @@
 
 import { formatPlan, mergePatch, resolveSource } from "@plandl/core";
 import type { ResolvedFurniture, ResolvedOpening, ResolvedPlacement, ResolvedPlan, ResolvedRoom } from "@plandl/core";
+import { isThere } from "./options.ts";
 import { isObject } from "./plan.ts";
 import type { Json } from "./plan.ts";
 
@@ -193,7 +194,7 @@ export function placedIn({ plan, key: top }: House, json: Json): Placed[] {
 
 /** Whether an object is in the plan as its options are picked: "terrace:Porch:Outside:Covered" needs Covered. */
 function isPicked({ options }: ResolvedPlan, key: string): boolean {
-  return key.split(":").slice(2).every((option, index) => index % 2 === 0 || (options?.picked.includes(option) ?? true));
+  return options === undefined || isThere(key, options.picked);
 }
 
 /** The rooms, terraces, stairs and voids with the keys to each in the plan's JSON. */

@@ -60,6 +60,7 @@ export function placeAsAsked(args: Json, houses: Houses, store: PlanStore): Plac
   done.push(...optionWords(result.switched), ...faces(result, wishes, house !== undefined));
   if (same && done.length === 0) done.push("the house already stands that way");
   if (result.land) done.push(`made the land ${result.land.map((length) => length / 1000).join(" by ")} metres, which the house needs`);
+  if (result.pathless) done.push("there is no room on the land for a path to its door");
   if (result.lost.length > 0) done.push(`left out ${list([...new Set(result.lost.map((pointer) => pieceName(result.json, pointer)))])}, which could not be turned with the house`);
   const about = [
     door ? `front door: ${door}${street ? `, street: ${street}` : ""}` : "",
