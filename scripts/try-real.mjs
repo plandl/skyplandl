@@ -1,13 +1,14 @@
-// With the Electron version, which can be given a recording for a microphone: talks to the real models with recorded speech in the microphone's place, and measures how soon the plan changes.
+// Talks to the real models with recorded speech in the microphone's place, and measures how soon the plan changes.
 // THIS COSTS MONEY, about $0.10 a run, with the key kept in the Keychain. It stops at the limit given:
-//   node scripts/try-real.mjs --limit=1
+//   npm run build:drive && node scripts/try-real.mjs --limit=1
 // Synthetic speech in a quiet room: a person at a microphone is another test. macOS only (`say`).
 // The recording, pictures and log go to release/real, which git ignores.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { launch, sleep } from "./electron-drive.mjs";
+import { launch, sleep } from "./drive.mjs";
+import { recorded } from "./recorded.mjs";
 
 const option = (name) => process.argv.find((argument) => argument.startsWith(`--${name}=`))?.split("=")[1];
 const limit = Number(option("limit"));
@@ -30,7 +31,7 @@ const says = [
 const PAUSE = 3.5;
 /** Before the first: people press the button and talk, before it has connected. */
 const FIRST = 0.6;
-const RATE = 48_000;
+const RATE = 24_000;
 const LOUD = 600;
 
 mkdirSync(folder, { recursive: true });
@@ -41,7 +42,7 @@ const ends = [];
 let length = FIRST;
 for (const [index, text] of says.entries()) {
   const file = join(folder, `say-${index}.wav`);
-  execFileSync("say", ["-r", "170", "-o", file, "--data-format=LEI16@48000", text]);
+  execFileSync("say", ["-r", "170", "-o", file, "--data-format=LEI16@24000", text]);
   const bytes = readFileSync(file);
   const sound = bytes.subarray(bytes.indexOf("data") + 8);
   const samples = new Int16Array(sound.buffer.slice(sound.byteOffset, sound.byteOffset + (sound.length & ~1)));
@@ -51,30 +52,22 @@ for (const [index, text] of says.entries()) {
   length += (to - from) / RATE + PAUSE;
   pieces.push(Buffer.from(samples.slice(from, to).buffer), silence(PAUSE));
 }
-pieces.push(silence(60));
 const data = Buffer.concat(pieces);
-const head = Buffer.alloc(44);
-head.write("RIFF"); head.writeUInt32LE(36 + data.length, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
-head.writeUInt32LE(RATE, 24); head.writeUInt32LE(RATE * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(data.length, 40);
-const wav = join(folder, "speech.wav");
-writeFileSync(wav, Buffer.concat([head, data]));
-const app = await launch(
-  ["--disable-features=AudioServiceSandbox", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${wav}%noloop`, "--autoplay-policy=no-user-gesture-required"],
-  { app: process.env.SKYPLANDL_APP }
-);
+const app = await launch();
 const state = `({
   cost: Number(document.getElementById('cost').textContent.slice(1)) || 0,
   status: document.getElementById('status').textContent,
   view: skyplandl.director.describe(),
-  rooms: skyplandl.store.plan?.rooms.map(({ name }) => name) ?? [],
+  rooms: skyplandl.rooms(),
   said: skyplandl.transcript.lines.filter(({ speaker }) => speaker === 'person').map(({ text }) => text).join(' ')
 })`;
 try {
   // The moment the microphone first hears speech puts the recording on the window's clock.
   await app.evaluate("(() => { const { host } = skyplandl.voice; const { onLevel } = host; host.onLevel = (level) => { if (level > 0.01) window.firstLoud ??= performance.now(); onLevel(level); }; })()");
-  await app.evaluate("document.getElementById('begin').click()");
+  await app.evaluate(recorded(data));
+  await app.evaluate("document.getElementById('mic').click()");
   // Long enough to answer macOS, which may ask whether this build may use the key.
-  await app.until("['listening', 'off'].includes(document.body.dataset.voice) && document.getElementById('status').textContent !== 'The microphone is off'", 90_000);
+  await app.until("document.documentElement.dataset.voice === 'listening' || document.querySelector('#status.problem') !== null", 90_000);
   const start = Date.now();
   let shots = 0;
   while (Date.now() - start < 150_000) {
@@ -90,7 +83,7 @@ try {
       await sleep(7000);
       break;
     }
-    if ((await app.evaluate("document.body.dataset.voice")) !== "listening") {
+    if ((await app.evaluate("document.documentElement.dataset.voice")) !== "listening") {
       console.log(now.status);
       break;
     }

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { DEMO } from "../src/demo/script.ts";
 import { standIn } from "./stand-in.mjs";
 import { launch, sleep } from "./drive.mjs";
+import { recorded } from "./recorded.mjs";
 
 const turns = [DEMO[0], DEMO[1], { ...DEMO[5] }];
 const folder = mkdtempSync(join(tmpdir(), "skyplandl-voice-"));
@@ -21,28 +22,8 @@ process.env.SKYPLANDL_STAND_IN = server.url;
 const file = readFileSync(wav);
 const sound = file.subarray(file.indexOf("data") + 8);
 const app = await launch();
-// WebKit has no recorded microphone: the page's own is replaced by one that plays the recording once it is opened. The
-// real one, and macOS's question about it, are left for a person to try.
-const microphone = `(() => {
-  const bytes = Uint8Array.from(atob("${sound.toString("base64")}"), (one) => one.charCodeAt(0));
-  const samples = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
-  navigator.mediaDevices.getUserMedia = async () => {
-    const context = new AudioContext({ sampleRate: 24000 });
-    const buffer = context.createBuffer(1, samples.length, 24000);
-    const channel = buffer.getChannelData(0);
-    for (let index = 0; index < samples.length; index += 1) channel[index] = samples[index] / 32768;
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    const out = context.createMediaStreamDestination();
-    source.connect(out);
-    source.start();
-    return out.stream;
-  };
-  localStorage.setItem("microphone-allowed", "yes");
-  return true;
-})()`;
 try {
-  await app.evaluate(microphone);
+  await app.evaluate(recorded(sound));
   await app.evaluate("document.getElementById('mic').click()");
   await app.until("document.documentElement.dataset.voice === 'listening'", 10_000);
   await app.until("skyplandl.transcript.lines.length > 0", 8000);

@@ -1,10 +1,10 @@
-// What the window can ask of the main process (src/main/preload.ts puts it on `window.sky`). The API key never comes
-// this way: the window can set it, forget it and learn whether there is one, not read it. The main process alone
-// connects to the network, and only to OpenRouter.
+// What the window can ask of the app itself (src-tauri), through src/window/tauri.ts. The API key never comes this way:
+// the window can set it, forget it and learn whether there is one, not read it. The app itself alone connects to the
+// network, and only to OpenRouter.
 
 import type { ModelEvent, ModelRequest } from "./model.ts";
 
-/** What the voice tells, for the window: its protocol stays in src/main/live.ts. */
+/** What the voice tells, for the window: its protocol stays in src-tauri/src/voice.rs. */
 export type LiveEvent =
   | { type: "started" }
   | { type: "audio"; pcm: ArrayBuffer }
@@ -33,7 +33,23 @@ export interface FileResult {
   problem?: string;
 }
 
-export type MenuCommand = "new" | "open" | "save" | "save-as" | "undo" | "redo" | "mute" | "stop" | "key" | "demo";
+export type MenuCommand = "new" | "open" | "save" | "save-as" | "undo" | "redo" | "mute" | "stop" | "key" | "demo" | "talk";
+
+/** A model that may change the plan, from the table in src-tauri/src/models.rs. */
+export interface Choice {
+  key: string;
+  name: string;
+  maker: string;
+  words: string;
+  /** About how many dollars an hour of steady talking costs, the voice included. */
+  hour: number;
+}
+
+export interface Choices {
+  chosen: string;
+  models: Choice[];
+  problem?: string;
+}
 
 export interface SkyApi {
   /** Started with --demo: play the script, use no microphone and no network. */
@@ -51,6 +67,10 @@ export interface SkyApi {
     stop(id: number): void;
     onEvent(listener: (id: number, event: ModelEvent) => void): void;
   };
+  models: {
+    state(): Promise<Choices>;
+    choose(key: string): Promise<Choices>;
+  };
   live: {
     /** Asks for the microphone, then connects. Rejects with a message fit to show. */
     start(): Promise<void>;
@@ -61,6 +81,9 @@ export interface SkyApi {
   files: {
     open(): Promise<FileResult>;
     save(text: string, path: string | undefined, name: string): Promise<FileResult>;
+    /** The latest plans, with their text. */
+    recent(): Promise<FileResult[]>;
+    reopen(path: string): Promise<FileResult>;
   };
   /** The window's title and whether it has unsaved changes. */
   setDocument(title: string, unsaved: boolean): void;

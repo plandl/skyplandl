@@ -17,8 +17,7 @@ import { Places } from "../engine/places.ts";
 import { PlanStore } from "../engine/plan.ts";
 import { Transcript } from "../engine/transcript.ts";
 import { VoiceLink } from "../engine/voice-link.ts";
-import { RemoteModel } from "../renderer/model.ts";
-import type { FileResult, MenuCommand } from "../shared/api.ts";
+import type { Choices, FileResult, MenuCommand } from "../shared/api.ts";
 import type { ModelClient } from "../shared/model.ts";
 import { VOICE_DOLLARS_PER_MINUTE } from "../shared/providers.ts";
 import { VoiceSession } from "../voice/session.ts";
@@ -26,8 +25,8 @@ import type { VoiceState } from "../voice/session.ts";
 import { Editor } from "./editor.ts";
 import { Lines } from "./lines.ts";
 import type { Line } from "./lines.ts";
+import { RemoteModel } from "./model.ts";
 import { sky } from "./tauri.ts";
-import type { Choices } from "./tauri.ts";
 import { Wave } from "./wave.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -505,7 +504,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !document.querySelector("dialog[open]") && !editor.cancel()) stop();
 });
 
-const COMMANDS: Record<MenuCommand | "talk", () => void> = {
+const COMMANDS: Record<MenuCommand, () => void> = {
   new: () => void startAgain(),
   open: () => void open(),
   save: () => void save(false),

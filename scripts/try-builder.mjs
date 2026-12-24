@@ -1,11 +1,11 @@
-// With the Electron version, which has the same engine: tries the real builder model without the voice: the sentences come word by word, as fast as people speak, where a
+// Tries the real builder model without the voice: the sentences come word by word, as fast as people speak, where a
 // voice's transcript would come. THIS COSTS MONEY, about $0.15 a run, with the key kept in the Keychain:
-//   node scripts/try-builder.mjs --limit=0.5
+//   npm run build:drive && node scripts/try-builder.mjs --limit=0.5
 // Pictures and a log go to release/builder, which git ignores.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { launch, sleep } from "./electron-drive.mjs";
+import { launch, sleep } from "./drive.mjs";
 
 const limit = Number(process.argv.find((argument) => argument.startsWith("--limit="))?.split("=")[1]);
 if (!(limit > 0)) throw new Error("Say how many dollars it may cost at most: --limit=0.5");
@@ -26,17 +26,19 @@ const says = [
 const app = await launch();
 try {
   for (const [index, text] of says.entries()) {
-    await app.evaluate(`(async () => {
+    await app.evaluate(`(window.said = false, (async () => {
       for (const word of ${JSON.stringify(text.split(" "))}) {
         skyplandl.transcript.add("person", " " + word, performance.now());
         await new Promise((done) => setTimeout(done, 340));
       }
-    })()`);
+      window.said = true;
+    })(), true)`);
+    await app.until("window.said", 40_000);
     await app.until("skyplandl.builder.settled", 40_000);
     await sleep(900);
     writeFileSync(join(folder, `${index}.png`), await app.picture());
-    const { cost, status } = await app.evaluate("({ cost: Number(document.getElementById('cost').textContent.slice(1)) || 0, status: document.getElementById('status').textContent })");
-    if (cost >= limit || !/^The microphone/.test(status)) { console.log(`Stopped: $${cost}, ${status}`); break; }
+    const { cost, problem } = await app.evaluate("({ cost: Number(document.getElementById('cost').textContent.slice(1)) || 0, problem: document.querySelector('#status.problem')?.textContent })");
+    if (cost >= limit || problem) { console.log(`Stopped: $${cost}${problem ? `, ${problem}` : ""}`); break; }
   }
   const log = await app.evaluate(`({
     steps: skyplandl.latency.steps, deeds: skyplandl.deeds, lines: skyplandl.transcript.lines, plan: skyplandl.store.json,

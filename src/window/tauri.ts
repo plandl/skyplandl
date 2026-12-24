@@ -1,8 +1,8 @@
-// The window's way to the app itself (src-tauri), with the same promises as the Electron version's preload script.
+// The window's way to the app itself (src-tauri): its commands and events, as src/shared/api.ts has them.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { FileResult, KeyState, LiveEvent, MenuCommand, SkyApi } from "../shared/api.ts";
+import type { Choices, FileResult, KeyState, LiveEvent, MenuCommand, SkyApi } from "../shared/api.ts";
 import type { ModelEvent } from "../shared/model.ts";
 
 declare global {
@@ -10,35 +10,6 @@ declare global {
     /** Set by src-tauri/src/main.rs before the page runs. */
     skyStart?: { demo: boolean; demoSpeed: number; platform: string };
   }
-}
-
-/** A model that may change the plan, from the table in src-tauri/src/models.rs. */
-export interface Choice {
-  key: string;
-  name: string;
-  maker: string;
-  words: string;
-  /** About how many dollars an hour of steady talking costs, the voice included. */
-  hour: number;
-}
-
-export interface Choices {
-  chosen: string;
-  models: Choice[];
-  problem?: string;
-}
-
-export interface WindowApi extends Omit<SkyApi, "onMenu"> {
-  onMenu(listener: (command: MenuCommand | "talk") => void): void;
-  models: {
-    state(): Promise<Choices>;
-    choose(key: string): Promise<Choices>;
-  };
-  files: SkyApi["files"] & {
-    /** The latest plans, with their text. */
-    recent(): Promise<FileResult[]>;
-    reopen(path: string): Promise<FileResult>;
-  };
 }
 
 const { demo = false, demoSpeed = 1, platform = "darwin" } = window.skyStart ?? {};
@@ -65,7 +36,7 @@ async function askForMicrophone(): Promise<void> {
   localStorage.setItem(HEARD, "yes");
 }
 
-export const sky: WindowApi = {
+export const sky: SkyApi = {
   demo,
   demoSpeed,
   platform,
@@ -114,7 +85,7 @@ export const sky: WindowApi = {
     reopen: (path) => invoke<FileResult>("files_reopen", { path })
   },
   setDocument: (title, unsaved) => void invoke("window_document", { title, unsaved }),
-  onMenu: (listener) => void listen<MenuCommand | "talk">("menu", ({ payload }) => listener(payload)),
+  onMenu: (listener) => void listen<MenuCommand>("menu", ({ payload }) => listener(payload)),
   onOpenFile(listener) {
     void listen<FileResult>("opened", ({ payload }) => listener(payload))
       .then(() => invoke<FileResult | null>("window_ready"))

@@ -1,4 +1,4 @@
-// The builder's model, asked through the main process, which has the key.
+// The builder's model, asked through the app itself, which has the key.
 
 import type { SkyApi } from "../shared/api.ts";
 import type { ModelClient, ModelEvent, ModelRequest } from "../shared/model.ts";

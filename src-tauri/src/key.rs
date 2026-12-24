@@ -1,4 +1,4 @@
-//! The API key, in the macOS Keychain (the Credential Manager on Windows), under the same name as the Electron version.
+//! The API key, in the macOS Keychain (the Credential Manager on Windows), under a name that stays the same.
 //! Read once, then held in memory while the app runs; never in a file, a log or the window.
 
 use std::sync::Mutex;

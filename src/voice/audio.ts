@@ -1,4 +1,4 @@
-// The microphone in and the voice out, both 24 kHz mono, in one audio context, so that Chromium's echo canceller takes
+// The microphone in and the voice out, both 24 kHz mono, in one audio context, so that the window's echo canceller takes
 // the voice out of what the microphone hears.
 
 import { SAMPLE_RATE } from "../shared/providers.ts";
