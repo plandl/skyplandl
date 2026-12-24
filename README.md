@@ -8,6 +8,7 @@ Talk, and a floor plan is built as you speak. SkyPlanDL is a desktop app: you de
 
 - **The plan grows while you talk.** "A living room, five by four, with a big window…" is drawn before you have finished the sentence.
 - **Change anything.** "Make the kitchen bigger." "Move the sofa to the other wall." "Undo."
+- **Start from a whole house.** "Something with three bedrooms and a sauna, for a narrow plot." A hundred ready-made houses come with the app: the AI finds one that fits, turns it to the street and the sun, and you change it from there.
 - **Move things while you talk.** Drag a wall, a door, the sofa, a tree or the fence, even while the AI is changing the plan: both changes are kept.
 - **Walk through it.** "Show me in 3D." "Walk me through the house." "Go to the kitchen." The plan can change during the walk, and you stay where you are.
 - **Interrupt it.** The app listens while it speaks and stops when you do. Esc stops whatever it is doing.

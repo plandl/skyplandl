@@ -13,6 +13,8 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 
 const LARGEST: u64 = 5_000_000;
 const HOUSES: &str = "plans.json";
+/// The houses that come with the app, inside it: on Windows and Linux it is installed as the program alone.
+static OWN_HOUSES: &[u8] = include_bytes!("../houses.json");
 const LARGEST_HOUSES: u64 = 100_000_000;
 /// Plans shown on the first screen.
 const RECENT: usize = 6;
@@ -148,19 +150,17 @@ pub async fn files_save(
     Ok(FileResult { path: Some(path), ..FileResult::default() })
 }
 
-/// The file of ready-made houses, if there is one, as its bytes; none is an empty answer. A developer names one in
-/// `SKYPLANDL_PLANS`; else it is `plans.json` in the app's own folder; else the one that comes with the app, among its
-/// resources, which no version has yet: `bundle.resources` in tauri.conf.json is where it will be added.
+/// The file of ready-made houses, as its bytes. A developer names one in `SKYPLANDL_PLANS`; else it is `plans.json` in
+/// the app's own folder; else the one that comes with the app.
 #[tauri::command]
 pub async fn files_houses(app: AppHandle) -> Result<Response, String> {
     let named = std::env::var_os("SKYPLANDL_PLANS").filter(|path| !path.is_empty()).map(PathBuf::from);
     let own = own_file(&app, HOUSES).filter(|path| path.exists());
-    let bundled = app.path().resource_dir().ok().map(|folder| folder.join(HOUSES)).filter(|path| path.exists());
-    houses(named.or(own).or(bundled).as_deref()).map(Response::new)
+    houses(named.or(own).as_deref()).map(Response::new)
 }
 
 fn houses(path: Option<&Path>) -> Result<Vec<u8>, String> {
-    let Some(path) = path else { return Ok(Vec::new()) };
+    let Some(path) = path else { return Ok(OWN_HOUSES.to_vec()) };
     let read = match fs::metadata(path) {
         Ok(about) if about.len() > LARGEST_HOUSES => return Err("The file of house plans is too large, so the app works without it.".into()),
         about => about.and_then(|_| fs::read(path)),
@@ -194,8 +194,8 @@ mod tests {
     }
 
     #[test]
-    fn a_file_of_houses_may_be_missing_and_must_be_readable() {
-        assert_eq!(houses(None), Ok(Vec::new()));
+    fn a_file_of_houses_goes_before_the_apps_own_and_must_be_readable() {
+        assert_eq!(houses(None), Ok(OWN_HOUSES.to_vec()));
         let folder = std::env::temp_dir().join(format!("skyplandl-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&folder).unwrap();
         let path = folder.join(HOUSES);

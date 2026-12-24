@@ -84,7 +84,7 @@ export interface SkyApi {
     /** The latest plans, with their text. */
     recent(): Promise<FileResult[]>;
     reopen(path: string): Promise<FileResult>;
-    /** The text of the file of ready-made houses; "" when there is none. */
+    /** The text of the file of ready-made houses: the person's own, or the one that comes with the app. */
     houses(): Promise<string>;
   };
   /** The window's title and whether it has unsaved changes. */
