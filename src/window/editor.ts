@@ -199,7 +199,7 @@ export class Editor {
   }
 
   /** Where the plan's (0, 0) is on the sheet, from the lines of its grid, or of the same drawing's with the grid on. */
-  private frame(svg: SVGSVGElement, plan: ResolvedPlan): Point | undefined {
+  frame(svg: SVGSVGElement, plan: ResolvedPlan): Point | undefined {
     if (this.frames.has(svg)) return this.frames.get(svg);
     let grid: Element | null = svg.querySelector("g.plandl-grid");
     if (!grid) {
@@ -555,7 +555,7 @@ export class Editor {
 
   // ---- The marks over the drawing
 
-  private draw(): void {
+  draw(): void {
     const { plan } = this;
     const held = this.drag?.started ? this.drag.held : undefined;
     const marks: string[] = [];

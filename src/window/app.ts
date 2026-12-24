@@ -24,10 +24,12 @@ import type { ModelClient } from "../shared/model.ts";
 import { VOICE_DOLLARS_PER_MINUTE } from "../shared/providers.ts";
 import { VoiceSession } from "../voice/session.ts";
 import type { VoiceState } from "../voice/session.ts";
+import { DrawingMotion } from "./drawing-motion.ts";
 import { Editor } from "./editor.ts";
 import { Lines } from "./lines.ts";
 import type { Line } from "./lines.ts";
 import { RemoteModel } from "./model.ts";
+import { model as model3d, Wish } from "./motion.ts";
 import { sky } from "./tauri.ts";
 import { Wave } from "./wave.ts";
 
@@ -46,7 +48,7 @@ let demo: AbortController | undefined;
 const model: ModelClient = { ask: (request, onEvent, signal) => (demo ? simulated : remote).ask(request, onEvent, signal) };
 
 store.begin();
-const viewer = mountViewer($("plan"), { source: store.text, storage: "memory", controls: { rotate: false }, alt: "The floor plan" });
+const viewer = mountViewer($("plan"), { source: store.text, storage: "memory", three: async () => ({ PlanViewer3D: (await import("./model-motion.ts")).MovingViewer }), controls: { rotate: false }, alt: "The floor plan" });
 const director = new Director(viewer, {
   onRoom: (name) => {
     const size = sizeOf(store.plan, name);
@@ -57,7 +59,11 @@ const director = new Director(viewer, {
   onTourEnd: () => { if (voice.on) link.say("That was the whole house. The walk goes on from here."); }
 });
 
-const editor = new Editor($("plan"), {
+const wish = new Wish();
+// Before the editor, so that a press finds the drawing at rest.
+const motion = new DrawingMotion($("plan"), (svg, plan) => editor.frame(svg, plan), () => editor.draw());
+
+const editor: Editor = new Editor($("plan"), {
   store,
   viewer,
   moved: (what, step) => {
@@ -121,10 +127,20 @@ const builder = new Builder(store, transcript, model, {
 }, { houses: () => houses });
 
 // The plan is drawn before the next frame, which is when it is seen.
-store.onChange(() => {
+let shown = store.plan;
+store.onChange((cause) => {
   const { plan, text: source } = store;
-  if (plan) void director.update(source, plan);
-  editor.changed();
+  const was = shown;
+  shown = plan;
+  const show = (): void => {
+    if (plan) void director.update(source, plan);
+    editor.changed();
+  };
+  // What a person moves follows the hand.
+  model3d.moves = (cause === "model" || cause === "history") && wish.moves && !editor.dragging;
+  if (model3d.moves) motion.play(was, plan, show);
+  else show();
+  model3d.moves = false;
   requestAnimationFrame(() => latency.drawn(performance.now()));
   showDocument();
 });
@@ -419,6 +435,7 @@ async function askKey(): Promise<void> {
   keyText.placeholder = stored ? "Saved. Type another to replace it" : "sk-or-…";
   $("key-forget").hidden = !stored;
   showModels(choices);
+  showMotion();
   showKeyButtons();
   keyDialog.showModal();
   if (!stored) keyText.focus();
@@ -433,6 +450,15 @@ function showKeyButtons(): void {
 
 const dollars = (amount: number): string => `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
 const VOICE_HOUR = `${dollars(VOICE_DOLLARS_PER_MINUTE * 60)} an hour`;
+
+function showMotion(): void {
+  const moves = $<HTMLInputElement>("moves");
+  moves.checked = wish.moves;
+  moves.disabled = wish.forbidden;
+  $("moves-note").textContent = wish.forbidden ? "Off: this computer is set to reduce motion" : "Walls and furniture move into place";
+}
+
+$<HTMLInputElement>("moves").addEventListener("change", ({ currentTarget }) => { wish.chosen = (currentTarget as HTMLInputElement).checked; });
 
 function showModels({ chosen, models, problem: wrong }: Choices): void {
   const now = models.find(({ key }) => key === chosen);
@@ -544,6 +570,6 @@ showState();
 void showRecent();
 void loadHouses().then(() => { page.dataset.houses = String(houses?.plans.length ?? 0); });
 // For the tests of the running app and for measuring: nothing in the app reads it.
-Object.assign(window, { skyplandl: { rooms: () => roomsOf(store.plan).map(({ name }) => name), editor, calls, store, transcript, latency, viewer, director, builder, voice, deeds, settings: () => void askKey() } });
+Object.assign(window, { skyplandl: { rooms: () => roomsOf(store.plan).map(({ name }) => name), editor, motion, model3d, wish, calls, store, transcript, latency, viewer, director, builder, voice, deeds, settings: () => void askKey() } });
 if (sky.demo) void startDemo(sky.demoSpeed).then(() => { page.dataset.demo = "ended"; });
 else text.focus();

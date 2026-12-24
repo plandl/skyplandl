@@ -30,6 +30,9 @@ export interface Version {
   plan: ResolvedPlan;
 }
 
+/** Who changed the plan: the model, the person by hand, undo or redo; or another plan took its place. */
+export type Cause = "model" | "hand" | "history" | "other";
+
 interface HistoryEntry {
   label: string;
   /** Which step it belongs to: a move by hand in the middle of one divides it into two entries. */
@@ -131,7 +134,7 @@ export class PlanStore {
   /** The last step changed the plan, and nothing was undone since: it can be gone on with. */
   private goesOn = false;
   private savedText = "";
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(cause: Cause) => void>();
 
   /** The plan shown, as resolved by the compiler; undefined before the first room. */
   get plan(): ResolvedPlan | undefined {
@@ -159,7 +162,7 @@ export class PlanStore {
     return this.future.length > 0;
   }
 
-  onChange(listener: () => void): () => void {
+  onChange(listener: (cause: Cause) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -199,7 +202,7 @@ export class PlanStore {
     const id = ++this.steps;
     this.step = { label, id, recorded: false };
     this.byHand.push(...edits);
-    this.replace({ text, json, plan });
+    this.replace({ text, json, plan }, "hand");
     // What the model goes on to change is undone apart from what it changed before.
     this.step = step && { ...step, recorded: false };
     this.goesOn = false;
@@ -244,7 +247,7 @@ export class PlanStore {
     this.byHand = [];
   }
 
-  private replace(next: Version | undefined): void {
+  private replace(next: Version | undefined, cause: Cause = "model"): void {
     const before = this.now;
     if (!this.step?.recorded) {
       this.past.push({ label: this.step?.label ?? "", step: this.step?.id ?? ++this.steps, before });
@@ -253,7 +256,7 @@ export class PlanStore {
     }
     this.future = [];
     this.now = next;
-    this.changed();
+    this.changed(cause);
   }
 
   /** Takes back the last steps; the labels of those it took back, last first. */
@@ -277,7 +280,7 @@ export class PlanStore {
     this.goesOn = false;
     this.byHand = [];
     if (this.step) this.step.recorded = false;
-    if (labels.length > 0) this.changed();
+    if (labels.length > 0) this.changed("history");
     return labels;
   }
 
@@ -316,15 +319,15 @@ export class PlanStore {
     this.goesOn = false;
     this.byHand = [];
     if (this.step) this.step.recorded = false;
-    this.changed();
+    this.changed("other");
   }
 
   saved(text = this.text): void {
     this.savedText = text;
   }
 
-  private changed(): void {
-    for (const listener of this.listeners) listener();
+  private changed(cause: Cause): void {
+    for (const listener of this.listeners) listener(cause);
   }
 }
 
