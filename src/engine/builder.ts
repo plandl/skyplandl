@@ -3,14 +3,18 @@
 
 import { specSection } from "@plandl/core/spec";
 import { changesOf } from "@plandl/core";
+import type { ResolvedPlan } from "@plandl/core";
 import type { Message, ModelClient, ToolCall } from "../shared/model.ts";
 import { describeChanges, roomLines } from "./describe.ts";
 import { VIEWS } from "./director.ts";
 import type { View, ViewCommand } from "./director.ts";
+import { planKeys, wrap } from "./house.ts";
+import { findHouses, placeAsAsked } from "./house-tools.ts";
+import type { Houses } from "./houses.ts";
 import { waitFor } from "./pace.ts";
 import { diagnosticLine, isObject } from "./plan.ts";
 import type { Json, PlanStore } from "./plan.ts";
-import { REVIEW, SYSTEM_PROMPT, TOOLS } from "./prompt.ts";
+import { instructions } from "./prompt.ts";
 import { interrupts, quickOrder } from "./quick.ts";
 import type { Transcript } from "./transcript.ts";
 
@@ -48,10 +52,14 @@ export type BuilderState = "idle" | "building";
 
 export interface BuilderOptions {
   now?: () => number;
+  /** Ready-made houses to search and place, once there are any. */
+  houses?: () => Houses | undefined;
 }
 
 /** How often the model may answer in one step: the first answer, then repairs. */
 const ROUNDS = 4;
+/** Answers that only search for a house, which do not count among those. */
+const SEARCHES = 3;
 /** After a pause of this long, ms, what was asked in at least so many words is compared with the plan. */
 const REVIEW_AFTER = 350;
 const REVIEW_WORDS = 8;
@@ -73,6 +81,21 @@ interface Outcome {
   again: boolean;
   /** Because pieces are in each other's way, which is worth one more answer. */
   collided?: boolean;
+  /** It only looked for a house. */
+  searched?: boolean;
+}
+
+/** One step under way. */
+interface Work {
+  report: StepReport;
+  /** What could not be done in the answer being carried out. */
+  failed: string[];
+  /** Pieces in each other's way were sent back once already. */
+  mended: boolean;
+  review: boolean;
+  houses: Houses | undefined;
+  /** The house was replaced or turned in this answer: what else it changes was written for the plan before. */
+  replaced: boolean;
 }
 
 export class Builder {
@@ -88,6 +111,16 @@ export class Builder {
   /** What was selected when that was said: "this" in it is not what is selected later. */
   private meant: string | undefined;
   private readonly recent: { text: string; step: number }[] = [];
+  private readonly houses: () => Houses | undefined;
+  /** What the last search found, and in which step. */
+  private found: { best: string; step: number } | undefined;
+  /** What the step has done to the plan until `since`, in words: a house that is placed is told as one thing. */
+  private told: string[] = [];
+  private since: { json: Json; plan: ResolvedPlan | undefined } = { json: {}, plan: undefined };
+  /** The plan as the step found it. */
+  private begun = this.since;
+  /** The house placed in this step. */
+  private placed: string | undefined;
 
   constructor(store: PlanStore, transcript: Transcript, model: ModelClient, host: BuilderHost, options: BuilderOptions = {}) {
     this.store = store;
@@ -95,6 +128,7 @@ export class Builder {
     this.model = model;
     this.host = host;
     this.now = options.now ?? (() => performance.now());
+    this.houses = options.houses ?? (() => undefined);
     transcript.onChange((speaker) => {
       if (speaker === "person") this.heard();
     });
@@ -157,8 +191,11 @@ export class Builder {
     this.running = controller;
     this.host.onState("building");
     const report: StepReport = { heard: words, done: [], failed: [], say: [], quick: false };
-    const before = this.store.json;
-    const planBefore = this.store.plan;
+    const before = { json: this.store.json, plan: this.store.plan };
+    this.told = [];
+    this.begun = before;
+    this.since = before;
+    this.placed = undefined;
     const goesOn = this.store.beginStep(words, review);
     const step = this.store.stepId;
     try {
@@ -172,7 +209,7 @@ export class Builder {
       }
     }
     this.store.endStep();
-    if (!report.quick) report.done.unshift(...describeChanges(changesOf(before, this.store.json), before, this.store.json, this.store.plan, planBefore));
+    if (!report.quick) report.done.unshift(...this.told, ...this.changesSince());
     if (!review || report.done.length + report.failed.length > 0) this.remember(report, controller.signal.aborted, step, goesOn, review ? undefined : selected);
     this.running = undefined;
     // The words that came meanwhile first: the voice reports when all is done.
@@ -181,8 +218,15 @@ export class Builder {
     this.host.onState("idle");
   }
 
+  /** What was changed in the plan since the last house was placed, or since the step began. */
+  private changesSince(landOnly = false): string[] {
+    const { json, plan } = this.store;
+    const changes = changesOf(this.since.json, json).filter(({ pointer }) => !landOnly || pointer.startsWith("/plot:"));
+    return describeChanges(changes, this.since.json, json, plan, this.since.plan);
+  }
+
   private remember({ heard, done, failed }: StepReport, stopped: boolean, step: number, goesOn: boolean, selected: string | undefined): void {
-    const what = [...done, ...failed.map((one) => `could not: ${one}`), ...(stopped ? ["stopped by the person"] : [])];
+    const what = [...done, ...(this.placed ? [`house ${this.placed}`] : []), ...failed.map((one) => `could not: ${one}`), ...(stopped ? ["stopped by the person"] : [])];
     const last = this.recent.findLast((one) => one.step === step);
     if (goesOn && last) {
       last.text += `; then ${what.join("; ")}`;
@@ -217,7 +261,7 @@ export class Builder {
     return true;
   }
 
-  private context(words: string, review: boolean, selected: string | undefined): string {
+  private context(words: string, review: string | undefined, selected: string | undefined): string {
     const { plan } = this.store;
     this.store.seen();
     const warnings = plan?.diagnostics.filter(({ severity, code }) => severity === "warning" && !LACKING.test(code)) ?? [];
@@ -228,28 +272,31 @@ export class Builder {
       `ON SCREEN: ${this.host.view()}`,
       selected ? `SELECTED: ${selected}` : "",
       this.recent.length > 0 ? `DONE RECENTLY (what was said -> what was done; each that changed the plan is a step for undo, the last is 1)\n${this.steps()}` : "",
+      this.found && this.store.stepId - this.found.step <= REMEMBERED ? `HOUSES FOUND lately with ${this.found.best}` : "",
       `CONVERSATION SO FAR\n${this.transcript.recent()}`,
-      review ? `CHECK\nThe person has paused. They said: "${words}"\n${REVIEW}` : `NEW WORDS\n"${words}"`
+      review ? `CHECK\nThe person has paused. They said: "${words}"\n${review}` : `NEW WORDS\n"${words}"`
     ].filter(Boolean).join("\n\n");
   }
 
   private async step(words: string, report: StepReport, signal: AbortSignal, review: boolean, selected: string | undefined): Promise<void> {
-    const messages: Message[] = [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: this.context(words, review, selected) }];
-    let mended = false;
+    const houses = this.houses();
+    const { system, review: check, tools } = instructions(houses);
+    const messages: Message[] = [{ role: "system", content: system }, { role: "user", content: this.context(words, review ? check : undefined, selected) }];
+    const work: Work = { report, failed: [], mended: false, review, houses, replaced: false };
+    let searches = 0;
     for (let round = 0; round < ROUNDS; round += 1) {
       const calls: ToolCall[] = [];
       const outcomes: Promise<Outcome>[] = [];
       let last: Promise<unknown> = Promise.resolve();
       let reasoning: unknown[] | undefined;
-      let failed: string[] = [];
-      await this.model.ask({ messages, tools: TOOLS }, (event) => {
+      await this.model.ask({ messages, tools }, (event) => {
         if (signal.aborted) return;
         if (event.type === "usage") this.host.onCost(event.cost, event);
         else if (event.type === "reasoning") reasoning = event.details;
         else if (event.type === "call") {
           calls.push(event.call);
           // In order, each after the one before.
-          const outcome = last.then(() => (signal.aborted ? { text: "Not done: the person stopped it.", again: false } : this.carryOut(event.call, report, failed, mended)));
+          const outcome = last.then(() => (signal.aborted ? { text: "Not done: the person stopped it.", again: false } : this.carryOut(event.call, work)));
           void outcome.then(({ text }) => this.host.onCall?.(event.call, text));
           last = outcome;
           outcomes.push(outcome);
@@ -258,11 +305,15 @@ export class Builder {
       const results = await Promise.all(outcomes);
       const again = results.some((result) => result.again);
       if (!again || signal.aborted || round === ROUNDS - 1) {
-        report.failed.push(...failed);
+        report.failed.push(...work.failed);
         return;
       }
-      failed = [];
-      mended ||= results.some(({ collided }) => collided);
+      work.failed = [];
+      work.mended ||= results.some(({ collided }) => collided);
+      if (searches < SEARCHES && results.every(({ again: more, searched }) => searched || !more)) {
+        searches += 1;
+        round -= 1;
+      }
       messages.push({
         role: "assistant",
         content: null,
@@ -270,7 +321,11 @@ export class Builder {
         ...(reasoning ? { reasoning_details: reasoning } : {})
       });
       results.forEach(({ text }, index) => messages.push({ role: "tool", tool_call_id: calls[index]!.id, content: text }));
-      if (this.store.movedByHand) {
+      if (work.replaced) {
+        work.replaced = false;
+        this.store.seen();
+        messages.push({ role: "user", content: `The house was placed. PLAN NOW\n${JSON.stringify(this.store.json)}` });
+      } else if (this.store.movedByHand) {
         // What it writes next is meant for the plan as the person left it.
         this.store.seen();
         messages.push({ role: "user", content: `Meanwhile the person moved things by hand. Leave them there.\nPLAN NOW\n${JSON.stringify(this.store.json)}` });
@@ -285,7 +340,8 @@ export class Builder {
     }
   }
 
-  private async carryOut(call: ToolCall, report: StepReport, failed: string[], mended: boolean): Promise<Outcome> {
+  private async carryOut(call: ToolCall, work: Work): Promise<Outcome> {
+    const { report, failed, houses } = work;
     let args: Json;
     try {
       const parsed: unknown = JSON.parse(call.args || "{}");
@@ -297,7 +353,7 @@ export class Builder {
     const fine = (text: string): Outcome => ({ text, again: false });
     switch (call.name) {
       case "change_plan":
-        return this.change(args, failed, mended);
+        return this.change(args, work);
       case "show": {
         if (!VIEWS.includes(args.view as View)) return { text: `view is one of ${VIEWS.join(", ")}.`, again: true };
         const { ok, said } = this.host.show({
@@ -311,6 +367,12 @@ export class Builder {
       case "undo": {
         const steps = typeof args.steps === "number" ? Math.max(1, Math.round(args.steps)) : 1;
         const labels = args.redo === true ? this.store.redo(steps) : this.store.undo(steps);
+        if (labels.length > 0 && this.told.length > 0) {
+          // It took back what was told: what is left is told as one change.
+          this.told = [];
+          this.since = this.begun;
+          this.placed = undefined;
+        }
         const verb = args.redo === true ? "redo" : "undo";
         if (labels.length === 0) failed.push(`there is nothing to ${verb}`);
         else report.done.push(`${args.redo === true ? "redid" : "undid"} ${labels.length === 1 ? "the last step" : `${labels.length} steps`}`);
@@ -330,14 +392,49 @@ export class Builder {
           report.done.push(said);
           return fine(said);
         }
+      case "find_houses": {
+        if (!houses) break;
+        const { text, best } = findHouses(args, houses, this.store);
+        if (best) this.found = { best, step: this.store.stepId };
+        return { text, again: true, searched: true };
+      }
+      case "place_house": {
+        if (!houses) break;
+        return this.place(args, houses, work);
+      }
       default:
-        return { text: `There is no tool ${call.name}.`, again: true };
     }
+    return { text: `There is no tool ${call.name}.`, again: true };
   }
 
-  private change(args: Json, failed: string[], mended: boolean): Outcome {
+  private place(args: Json, houses: Houses, work: Work): Outcome {
+    if (work.review && args.id !== undefined) return { text: "Not done: this is only a check of what is there.", again: false };
+    const isNew = typeof args.id === "string" && args.id !== "";
+    // Of a house that was only on its way to this one nothing is told.
+    const before = isNew ? this.changesSince(true) : [...this.told, ...this.changesSince()];
+    const text = this.store.text;
+    const placed = placeAsAsked(args, houses, this.store);
+    if (!placed.ok) {
+      work.failed.push(placed.failed);
+      return { text: placed.text, again: true };
+    }
+    if (this.store.text === text) {
+      work.report.done.push(...placed.done);
+      return { text: placed.text, again: args.more === true };
+    }
+    this.told = [...before, ...placed.done];
+    if (isNew) this.placed = args.id as string;
+    this.since = { json: this.store.json, plan: this.store.plan };
+    work.replaced = true;
+    return { text: placed.text, again: args.more === true };
+  }
+
+  private change(args: Json, { failed, mended, replaced }: Work): Outcome {
     // Some answers leave out "patch" and give the plan itself.
     const patch = isObject(args.patch) ? args.patch : args;
+    if (replaced && Object.keys(wrap(patch, this.store.json)).some((key) => planKeys(this.store.json).includes(key))) {
+      return { text: "Not done: the house has changed since you read its plan. Write this again for the plan as it is now, if it is still wanted.", again: true };
+    }
     const { ok, changes, errors, leftOut, newWarnings, kept } = this.store.apply(patch);
     if (!ok) {
       failed.push(errors[0] ?? "the change did not fit");

@@ -23,7 +23,8 @@ export interface PatchResult {
   kept: string[];
 }
 
-interface Version {
+/** A plan's file, as it was written and as the compiler read it. */
+export interface Version {
   text: string;
   json: Json;
   plan: ResolvedPlan;
@@ -65,6 +66,26 @@ function read(text: string): { json: Json; plan: ResolvedPlan; errors: Diagnosti
   const { plan } = resolveSource(text);
   return { json: JSON.parse(text) as Json, plan, errors: plan.diagnostics.filter(({ severity }) => severity === "error") };
 }
+
+/**
+ * A file with its plans put on the land, checked. What only the land has against it is mended: a house past the fence
+ * comes back inside, and a path that finds no way is taken up.
+ */
+export function checked(json: Json, mends: readonly Mend[] = [broughtBack, withoutLostPaths]): Version & { errors: Diagnostic[] } {
+  let merged = built(json);
+  let text = formatPlan(merged);
+  let found = read(text);
+  for (const mend of mends) {
+    const mended = found.errors.length > 0 ? mend(merged, found.plan) : undefined;
+    if (!mended) continue;
+    merged = mended;
+    text = formatPlan(merged);
+    found = read(text);
+  }
+  return { text, ...found };
+}
+
+export type Mend = (json: Json, plan: ResolvedPlan) => Json | undefined;
 
 /** The spaces and the storeys, whose failure fails the whole patch; what else a patch writes can be left out. */
 const STRUCTURE = /^(plan|plot|storey|room|terrace|stair|void|gridline|grid|default|group|option|bearing)(:|$)/;
@@ -196,21 +217,12 @@ export class PlanStore {
     const errors: string[] = [];
     const leftOut: string[] = [];
     for (let round = 0; round <= LEAVE_OUT_ROUNDS; round += 1) {
-      let merged = built(mergePatch(this.json, patch) as Json);
-      let text = formatPlan(merged);
-      let found = read(text);
-      for (const mend of [broughtBack, withoutLostPaths]) {
-        const mended = found.errors.length > 0 ? mend(merged, found.plan) : undefined;
-        if (!mended) continue;
-        merged = mended;
-        text = formatPlan(merged);
-        found = read(text);
-      }
+      const found = checked(mergePatch(this.json, patch) as Json);
       if (found.errors.length === 0) {
-        const changes = changesOf(this.json, merged);
+        const changes = changesOf(this.json, found.json);
         const had = new Set(this.plan?.diagnostics.map(diagnosticLine));
         const newWarnings = found.plan.diagnostics.filter((one) => one.severity === "warning" && !had.has(diagnosticLine(one)));
-        if (changes.length > 0) this.replace({ text, json: found.json, plan: found.plan });
+        if (changes.length > 0) this.replace({ text: found.text, json: found.json, plan: found.plan });
         return { ok: true, changes, errors, leftOut, newWarnings, kept };
       }
       const paths = found.errors.map((error) => removable(patch, error.location?.pointer));
@@ -223,6 +235,13 @@ export class PlanStore {
       if (!writes(patch)) break;
     }
     return { ok: false, changes: [], errors, leftOut: [], newWarnings: [], kept };
+  }
+
+  /** Puts another file, checked already, in the place of this one, as part of the step being done. */
+  put({ text, json, plan }: Version): void {
+    this.replace({ text, json, plan });
+    // Moves by hand were for the plan that is gone.
+    this.byHand = [];
   }
 
   private replace(next: Version | undefined): void {

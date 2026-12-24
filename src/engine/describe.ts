@@ -5,7 +5,8 @@ import { roomsOf } from "./house.ts";
 import { isObject, pointerKeys } from "./plan.ts";
 import type { Json } from "./plan.ts";
 
-const SPACE = /^(room|terrace|stair|void):(.+)$/;
+/** Of "terrace:Porch:Outside:Covered", which is there with the option Covered, the name is Porch. */
+const SPACE = /^(room|terrace|stair|void):([^:]+)/;
 
 /** "MainBedroom" and "Bed-2" as words, and "Living" as the living room it is. */
 export function spoken(name: string): string {
@@ -22,7 +23,7 @@ function find(json: Json, keys: readonly string[]): unknown {
 export function named(json: Json, keys: readonly string[]): string {
   const key = keys.at(-1)!;
   const object = find(json, keys);
-  const [kind, name] = key.split(/:(.*)/s) as [string, string | undefined];
+  const [kind, name] = key.split(":") as [string, string | undefined];
   if (SPACE.test(key)) {
     const label = isObject(object) && typeof object.label === "string" ? object.label.toLowerCase() : spoken(name!);
     return kind === "room" || label.includes(kind) ? label : `${label} ${kind}`;
@@ -52,7 +53,22 @@ export function sizeOf(plan: ResolvedPlan | undefined, name: string): string | u
   return `${metres(width)} by ${metres(depth)} metres`;
 }
 
-function list(items: readonly string[]): string {
+/** Options that were picked and left out: "switched on covered terrace". */
+export function optionWords(switched: readonly (readonly [option: string, on: boolean])[]): string[] {
+  return [true, false].flatMap((on) => {
+    const options = switched.filter((one) => one[1] === on).map(([option]) => spoken(option));
+    return options.length > 0 ? [`switched ${on ? "on" : "off"} ${list(options)}`] : [];
+  });
+}
+
+/** The options a group picks by default, where it says so. */
+function defaultsOf(json: Json, keys: readonly string[]): string[] {
+  const group = find(json, keys);
+  const picked = isObject(group) ? group.default : undefined;
+  return (Array.isArray(picked) ? picked : [picked]).filter((one) => typeof one === "string");
+}
+
+export function list(items: readonly string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
@@ -72,6 +88,11 @@ export function describeChanges(changes: readonly PlanChange[], before: Json, af
     const key = keys.at(-1)!;
     // The app puts a new house on the land by itself.
     if (newHouse && /^(building|path):/.test(key)) continue;
+    if (key.startsWith("group:")) {
+      const [was, now] = [defaultsOf(before, keys), defaultsOf(after, keys)];
+      told.push(...optionWords([...now.filter((one) => !was.includes(one)).map((one) => [one, true] as const), ...was.filter((one) => !now.includes(one)).map((one) => [one, false] as const)]));
+      continue;
+    }
     if (/^(grid|gridline|default|plan|plot|version|storey)(:|$)/.test(key)) {
       if (key.startsWith("storey:")) told.push(`${change} ${spoken(key.slice("storey:".length))} storey`);
       continue;

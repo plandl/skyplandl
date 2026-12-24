@@ -12,6 +12,8 @@ import type { StepReport } from "../engine/builder.ts";
 import { sizeOf, spoken } from "../engine/describe.ts";
 import { Director } from "../engine/director.ts";
 import { roomsOf } from "../engine/house.ts";
+import { readHouses } from "../engine/houses.ts";
+import type { Houses } from "../engine/houses.ts";
 import { Latency } from "../engine/latency.ts";
 import { Places } from "../engine/places.ts";
 import { PlanStore } from "../engine/plan.ts";
@@ -73,6 +75,8 @@ const editor = new Editor($("plan"), {
 const costs = { voice: 0, builder: 0 };
 let path: string | undefined;
 let problem: string | undefined;
+/** Ready-made houses, where there is a file of them. */
+let houses: Houses | undefined;
 /** The model's last calls, for a look at what it does. They stay in the window's memory. */
 const calls: { at: number; name: string; args: string; result: string }[] = [];
 /** What was done, shown among what was said. */
@@ -114,7 +118,7 @@ const builder = new Builder(store, transcript, model, {
     calls.push({ at: performance.now(), name: call.name, args: call.args, result });
     if (calls.length > 200) calls.shift();
   }
-});
+}, { houses: () => houses });
 
 // The plan is drawn before the next frame, which is when it is seen.
 store.onChange(() => {
@@ -331,6 +335,15 @@ async function showRecent(): Promise<void> {
   $("recent").hidden = items.length === 0;
 }
 
+/** Without such a file the app is as it is; what is wrong with one is said, and it goes on. */
+async function loadHouses(): Promise<void> {
+  const source = await sky.files.houses().catch((error: unknown) => { trouble(String(error)); return ""; });
+  if (source === "") return;
+  const read = readHouses(source);
+  houses = read.houses;
+  if (read.problem) trouble(read.problem);
+}
+
 // ---- What is pressed
 
 async function hasKey(): Promise<boolean> {
@@ -529,6 +542,7 @@ showIdeas();
 showDocument();
 showState();
 void showRecent();
+void loadHouses().then(() => { page.dataset.houses = String(houses?.plans.length ?? 0); });
 // For the tests of the running app and for measuring: nothing in the app reads it.
 Object.assign(window, { skyplandl: { rooms: () => roomsOf(store.plan).map(({ name }) => name), editor, calls, store, transcript, latency, viewer, director, builder, voice, deeds, settings: () => void askKey() } });
 if (sky.demo) void startDemo(sky.demoSpeed).then(() => { page.dataset.demo = "ended"; });

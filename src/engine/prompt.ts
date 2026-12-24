@@ -4,6 +4,7 @@
 import { PLANDL_CORE, SPEC_SECTIONS, specSection } from "@plandl/core/spec";
 import type { Tool } from "../shared/model.ts";
 import { VIEWS } from "./director.ts";
+import type { Houses } from "./houses.ts";
 
 const RULES = `You are the builder in SkyPlanDL, an app where a person talks and a floor plan is built while they speak. A
 voice speaks for you: it says what you give say, and what was done. You read the live transcript and act on it with tools. You are called again and again, every
@@ -158,3 +159,82 @@ export const TOOLS: Tool[] = [
     }
   }
 ];
+
+
+/** With a file of ready-made houses there is more to tell, and there are two more tools. Without one nothing is added. */
+const HOUSE_RULES = `READY-MADE HOUSES
+Besides drawing, you can put a finished house on the land: find_houses searches a collection of them, place_house takes one.
+- Search when they describe a house as a whole ("a one-storey house with three bedrooms and a sauna", "something modern
+  for a narrow plot"), or ask for ideas, examples, alternatives or another one. Do not draw such a house room by room.
+- Do not search when they design it themselves, room by room or with a drawing in mind, when they change what is there,
+  or when they ask only for land, a garden or a small building of a room or two: use change_plan. If a house they have
+  worked on stands there, search only when they ask for another.
+- Search with what they said, and nothing they did not. Then place the best match at once and let them see it: do not ask
+  which. If nothing matches, drop the wish that matters least, and tell them with say what the house does not have. When
+  they only ask how many or what there is, answer with say and place nothing.
+- When their wishes for the house go on in later words, search again with all of them, and place another only if the one
+  there does not match. "Another one" is the next of HOUSES FOUND, or a search with "skip".
+- Leave out turn, mirror, front and living unless they spoke of it: the app turns the house to the street and the sun and
+  finds its place. "Turn the house", "flip it", "the living room should look at the garden" and "with the other terrace"
+  are place_house without an id, for whatever house stands there. Move it with "at" of its building.
+- A house once placed is changed like any other, with change_plan. Set "more" when the same words also ask to change
+  something in it: you are then given its plan.`;
+
+const HOUSE_REVIEW = "What they asked of a house to be found was settled when it was placed: add no rooms or pieces for that, and place no other house.";
+
+/** The system message, what is asked at a pause, and the tools. */
+export function instructions(houses?: Houses): { system: string; review: string; tools: Tool[] } {
+  if (!houses) return { system: SYSTEM_PROMPT, review: REVIEW, tools: TOOLS };
+  return { system: `${SYSTEM_PROMPT}\n\n${HOUSE_RULES}`, review: `${REVIEW} ${HOUSE_REVIEW}`, tools: [...TOOLS, ...houseTools(houses)] };
+}
+
+function houseTools({ plans, values }: Houses): Tool[] {
+  const range = (description: string): object => ({ type: "array", items: { type: ["number", "null"] }, minItems: 2, maxItems: 2, description });
+  const some = (options: readonly string[], description?: string): object => ({ type: "array", items: { type: "string", enum: options }, ...(description ? { description } : {}) });
+  const sides = ["top", "right", "bottom", "left"];
+  return [
+    {
+      type: "function",
+      function: {
+        name: "find_houses",
+        description: `Searches ${plans.length} finished houses. Gives how many match, how many there would be with each other property and size, and the best few with their ids.`,
+        parameters: {
+          type: "object",
+          properties: {
+            storeys: range("[least, most], as in all ranges; null leaves an end open."),
+            bedrooms: range("[3,3] is exactly three."),
+            bathrooms: range("Toilets are counted."),
+            area: range("Floor area, m2."),
+            fits: range("The width and depth of ground it may take, m, however it is turned."),
+            style: some(values.style, "Any of these."),
+            shape: some(values.shape, "Any of these."),
+            living: some(values.living, "Where the living room looks, against the front door."),
+            features: some(values.features, "All of these."),
+            without: some(values.features, "None of these."),
+            words: { type: "string", description: "Other wishes, in English: they only put the best matches first." },
+            skip: { type: "integer", minimum: 0, description: "Leaves out the first of the best, to see more." }
+          }
+        }
+      }
+    },
+    {
+      type: "function",
+      function: {
+        name: "place_house",
+        description: "With an id, puts that house on the land, in the place of the one there. Without one, turns, mirrors or switches options of the house that stands there.",
+        parameters: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "From find_houses." },
+            turn: { type: "integer", enum: [90, 180, 270], description: "Degrees clockwise from how it stands." },
+            mirror: { type: "boolean", description: "Swaps left and right, before turning." },
+            front: { type: "string", enum: ["street", ...sides], description: "The side of the drawing its front door should be on." },
+            living: { type: "string", enum: ["sun", ...sides], description: "Where its living room should look." },
+            options: { type: "object", additionalProperties: { type: "boolean" }, description: 'Options of its plan to switch on or off, by name: {"Covered":true}.' },
+            more: { type: "boolean", description: "There is more to change in the house." }
+          }
+        }
+      }
+    }
+  ];
+}

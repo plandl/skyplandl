@@ -7,10 +7,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
+use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 const LARGEST: u64 = 5_000_000;
+const HOUSES: &str = "plans.json";
+const LARGEST_HOUSES: u64 = 100_000_000;
 /// Plans shown on the first screen.
 const RECENT: usize = 6;
 
@@ -145,6 +148,26 @@ pub async fn files_save(
     Ok(FileResult { path: Some(path), ..FileResult::default() })
 }
 
+/// The file of ready-made houses, if there is one, as its bytes; none is an empty answer. A developer names one in
+/// `SKYPLANDL_PLANS`; else it is `plans.json` in the app's own folder; else the one that comes with the app, among its
+/// resources, which no version has yet: `bundle.resources` in tauri.conf.json is where it will be added.
+#[tauri::command]
+pub async fn files_houses(app: AppHandle) -> Result<Response, String> {
+    let named = std::env::var_os("SKYPLANDL_PLANS").filter(|path| !path.is_empty()).map(PathBuf::from);
+    let own = own_file(&app, HOUSES).filter(|path| path.exists());
+    let bundled = app.path().resource_dir().ok().map(|folder| folder.join(HOUSES)).filter(|path| path.exists());
+    houses(named.or(own).or(bundled).as_deref()).map(Response::new)
+}
+
+fn houses(path: Option<&Path>) -> Result<Vec<u8>, String> {
+    let Some(path) = path else { return Ok(Vec::new()) };
+    let read = match fs::metadata(path) {
+        Ok(about) if about.len() > LARGEST_HOUSES => return Err("The file of house plans is too large, so the app works without it.".into()),
+        about => about.and_then(|_| fs::read(path)),
+    };
+    read.map_err(|_| "The file of house plans cannot be read, so the app works without it.".into())
+}
+
 /// The latest plans that are still there, with their text, for the pictures on the first screen.
 #[tauri::command]
 pub async fn files_recent(recent: State<'_, Recent>) -> Result<Vec<FileResult>, String> {
@@ -167,6 +190,18 @@ mod tests {
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
         assert!(write_whole(&folder.join("none/House.json"), "{}").is_err());
         assert!(read(&folder.join("gone.json")).problem.unwrap().contains("gone.json cannot be read"));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_file_of_houses_may_be_missing_and_must_be_readable() {
+        assert_eq!(houses(None), Ok(Vec::new()));
+        let folder = std::env::temp_dir().join(format!("skyplandl-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join(HOUSES);
+        assert!(houses(Some(&path)).unwrap_err().contains("cannot be read"));
+        fs::write(&path, "{}").unwrap();
+        assert_eq!(houses(Some(&path)), Ok(b"{}".to_vec()));
         fs::remove_dir_all(folder).unwrap();
     }
 

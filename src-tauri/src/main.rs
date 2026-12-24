@@ -215,6 +215,7 @@ fn main() {
             files::files_reopen,
             files::files_save,
             files::files_recent,
+            files::files_houses,
             window_document,
             window_ready
         ])
