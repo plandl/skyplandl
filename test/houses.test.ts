@@ -158,6 +158,98 @@ test("what stands on a terrace stays there when the terrace merged with it goes"
   }
 });
 
+/** Where these things stand in a plan: how far from its middle, and what the checker finds wrong. */
+function standing(json: Json, ends: RegExp): { boxes: number[][]; wrong: string[] } {
+  const { plan, document } = resolveSource(formatPlan(json));
+  const outer = [...plan.rooms, ...plan.terraces, ...plan.stairs].flatMap(({ bounds: { minX, maxX, minY, maxY } }) => [{ x: minX, y: minY }, { x: maxX, y: maxY }]);
+  const middle = (points: readonly { x: number; y: number }[], axis: "x" | "y"): number => (Math.min(...points.map((one) => one[axis])) + Math.max(...points.map((one) => one[axis]))) / 2;
+  const things = [...plan.openings.filter(({ inferred }) => !inferred).map(({ location, start, end }) => ({ location, points: [start, end] })), ...(plan.railings ?? []).map(({ location, start, end }) => ({ location, points: [start, end] })), ...(plan.partitions ?? []).map(({ location, footprint }) => ({ location, points: footprint }))]
+    .filter(({ location }) => ends.test(document.json!.pointers[location.line - 1]!));
+  // A post parts a railing, and its parts come one by one.
+  const whole = things.length > 0 ? [{ points: things.flatMap(({ points }) => points) }] : [];
+  return {
+    boxes: whole.map(({ points }) => [middle(points, "x") - middle(outer, "x"), middle(points, "y") - middle(outer, "y")]),
+    wrong: plan.diagnostics.filter(({ severity }) => severity === "error").map(({ message }) => message)
+  };
+}
+
+function staysWhenTurned(plandl: Json, ends: RegExp): void {
+  const was = standing(plandl, ends);
+  assert.deepEqual(was.wrong, []);
+  assert.equal(was.boxes.length, 1);
+  for (const mirror of [false, true]) for (const quarters of [0, 1, 2, 3]) {
+    const turned = turnPlan(plandl, { quarters, mirror })!;
+    const now = standing(turned.json, ends);
+    assert.deepEqual([now.wrong, turned.lost], [[], []], `${quarters} ${mirror}`);
+    let [x, y] = was.boxes[0] as [number, number];
+    if (mirror) x = -x;
+    for (let done = 0; done < quarters; done += 1) [x, y] = [y, -x];
+    assert.ok(Math.hypot(now.boxes[0]![0]! - x, now.boxes[0]![1]! - y) < 5, `${quarters} ${mirror}: ${now.boxes[0]} for ${[x, y]}`);
+  }
+}
+
+test("the opening from a room at the foot of a stair stays on its side when the house is turned", () => {
+  const nook = (opening: Json): Json => ({ version: "1.0", "plan:House": {
+    grid: { lines_x: [2000, 3000, 4000, 7000], lines_y: [1500, 4000] },
+    "storey:Ground": {
+      height: 2700,
+      "room:Hall": { type: "circulation", x: [0, 1], y: [0, 2] }, "room:Living": { type: "living", x: [3, 4], y: [0, 2] },
+      "stair:Stair": { x: [1, 3], y: [0, 2], up: "top", shape: "u", turn: "left", first: 1500 },
+      "room:Nook": { type: "circulation", x: [2, 3], y: [0, 1] },
+      "opening:Nook-Stair": { between: ["Nook", "Stair"], width: 900, clearance: 0, ...opening }
+    },
+    "storey:Upper": { height: 2500, "room:Loft": { type: "living", x: [0, 1], y: [0, 2] }, "room:Bed": { type: "bedroom", x: [3, 4], y: [0, 2] } }
+  } });
+  staysWhenTurned(nook({ side: "bottom" }), /opening:Nook-Stair$/);
+  staysWhenTurned(nook({ side: "bottom", at: "start" }), /opening:Nook-Stair$/);
+});
+
+test("the opening to a stair stays on its stretch of the stair's wall when the house is turned", () => {
+  const space = (type: string, x: Json[string], y: Json[string]): Json => ({ type, x, y });
+  staysWhenTurned({ version: "1.0", "plan:House": {
+    grid: { lines_x: [2000, 2900, 3900, 4800, 7000], lines_y: [4000, 4600, 6000] },
+    "storey:Ground": { height: 2700, "room:Hall": space("circulation", [0, 5], [1, 3]), "room:Living": space("living", [0, 1], [0, 1]), "room:Study": space("living", [4, 5], [0, 1]), "stair:Stair": { x: [1, 4], y: [0, 1], up: "top", shape: "u", turn: "left" } },
+    "storey:Upper": {
+      height: 2500,
+      "room:Loft": { ...space("circulation", [0, 5], [2, 3]), merge: ["West", "East"] }, "room:West": space("circulation", [0, 2], [1, 2]), "room:East": space("circulation", [3, 5], [1, 2]),
+      // Between two ways to the stair.
+      "room:Closet": space("storage", [2, 3], [1, 2]),
+      "room:Bed": space("bedroom", [0, 1], [0, 1]), "room:Nursery": space("bedroom", [4, 5], [0, 1]),
+      "opening:Loft-Stair": { between: ["Loft", "Stair"], side: "top", width: 800, at: "start" }
+    }
+  } }, /opening:Loft-Stair$/);
+});
+
+test("a railing parted by the posts of a roof stays where it is when the house is turned", () => {
+  staysWhenTurned({ version: "1.0", "plan:House": {
+    grid: { lines_x: [3000, 9000], lines_y: [10_500] },
+    "room:Living": { type: "living", x: [1, 2], y: [0, 1] }, "roof:Deck": { over: "Deck" },
+    "terrace:Deck": { x: [0, 1], y: [0, 1], "railing:1": { wall: "left", offset: 0, width: 3600 }, "railing:2": { wall: "left", offset: 6900, width: 3600 }, "railing:3": { wall: "top" }, "railing:4": { wall: "bottom" } }
+  } }, /railing:2$/);
+});
+
+test("a partition across a step in its wall stays where it is when the house is turned", () => {
+  staysWhenTurned({ version: "1.0", "plan:House": {
+    grid: { lines_x: [3000, 5000, 9000], lines_y: [3000, 6000] },
+    "room:Living": { type: "living", x: [0, 3], y: [1, 2], merge: ["Left", "Right"], partition: { wall: "bottom", offset: 4830, width: 120, depth: 900 } },
+    "room:Left": { type: "living", x: [0, 1], y: [0, 1] }, "room:Right": { type: "living", x: [2, 3], y: [0, 1] }
+  } }, /partition$/);
+});
+
+test("a house stands so that its outside steps are on the land too", async () => {
+  const { plandl } = entry("s", 8000, {}) as { plandl: Json };
+  Object.assign(plandl["plan:House"] as Json, { "terrace:Deck": { x: [1, 2], y: [1, 2], steps: { wall: "right", treads: 5 } }, grid: { lines_x: [5000, 8000], lines_y: [4000, 6000] } });
+  const houses = readHouses(JSON.stringify({ version: 1, plans: [{ ...entry("s", 8000, {}), plandl }] })).houses!;
+  // The house takes 10.2 m with its steps: in the middle of the land by its walls alone, they would be outside.
+  const land = { "plot:Plot": { points: [[0, 0], [10_400, 0], [10_400, 24_000], [0, 24_000]], "gate:Front": { edge: 1, offset: 4000, width: 1200 } } };
+  const { store, reports, say } = setup([[["change_plan", { patch: land }]], [["place_house", { id: "s", turn: 0, front: "bottom", mirror: false }]]], houses);
+  await say("a narrow plot");
+  await say("that one");
+  assert.deepEqual([reports.at(-1)!.failed, errors(store)], [[], []]);
+  assert.equal(store.plan!.sockets![0]!.steps!.length, 1);
+  assert.equal(store.plan!.sockets![0]!.entrance.side, "BOTTOM", "it is not turned away from the street for them");
+});
+
 test("a house is placed in every orientation, and one that is unknown is not", async () => {
   for (const mirror of [false, true]) for (const turn of [0, 90, 180, 270]) {
     const { store, say } = setup([[["place_house", { id: "a", turn, mirror }]]]);
