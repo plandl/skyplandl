@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { formatPlan, resolveSource } from "@plandl/core";
 import { Builder } from "../src/engine/builder.ts";
@@ -169,4 +170,11 @@ test("a house is placed in every orientation, and one that is unknown is not", a
   await say("that one");
   assert.match(reports[0]!.failed[0]!, /There is no house z/, "told, though the model has let it be");
   assert.equal(roomsOf(store.plan).length, 0);
+});
+
+test("every house that comes with the app can be used, and PlanDL finds no error in it", () => {
+  const { houses, problem } = readHouses(readFileSync(new URL("../src-tauri/houses.json", import.meta.url), "utf8"));
+  assert.equal(problem, undefined);
+  assert.equal(houses!.plans.length, 100);
+  for (const { id, plandl } of houses!.plans) assert.deepEqual(resolveSource(formatPlan(plandl)).plan.diagnostics.filter(({ severity }) => severity === "error"), [], id);
 });

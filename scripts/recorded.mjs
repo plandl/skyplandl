@@ -5,7 +5,9 @@
 export const recorded = (sound) => `(() => {
   const bytes = Uint8Array.from(atob("${sound.toString("base64")}"), (one) => one.charCodeAt(0));
   const samples = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
-  navigator.mediaDevices.getUserMedia = async () => {
+  // Held on to: WebKit drops an object nothing holds, and with it what was put on it. The real microphone would then be used.
+  window.recordedDevices = navigator.mediaDevices;
+  window.recordedDevices.getUserMedia = async () => {
     const context = new AudioContext({ sampleRate: 24000 });
     const buffer = context.createBuffer(1, samples.length, 24000);
     const channel = buffer.getChannelData(0);

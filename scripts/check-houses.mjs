@@ -1,6 +1,6 @@
 // A file of house plans in the app itself, with a stand-in for OpenRouter on this computer: no key, no cost. Without a
-// file nothing is added to what the model is asked; a damaged one is told of, and the app goes on; with one, a house is
-// searched, placed, turned, mirrored, and has an option switched, each one step to undo.
+// file the app has its own houses; a damaged one is told of, and the app goes on without; with one, a house is searched,
+// placed, turned, mirrored, and has an option switched, each one step to undo.
 //   npm run build:drive && npm run check:houses
 // Another file, and pictures of what it gives: --plans=<file> --ids=<id>,<id> --pictures=<folder>
 
@@ -17,6 +17,7 @@ const pictures = option("pictures");
 if (pictures) mkdirSync(pictures, { recursive: true });
 const text = option("plans") ? readFileSync(option("plans"), "utf8") : JSON.stringify(FILE);
 const { plans } = JSON.parse(text);
+const OWN = JSON.parse(readFileSync("src-tauri/houses.json", "utf8")).plans;
 const ids = option("ids")?.split(",") ?? [plans[0].id];
 const server = await standIn([]);
 process.env.SKYPLANDL_STAND_IN = server.url;
@@ -48,9 +49,12 @@ const start = async (file) => {
 };
 
 try {
-  assert.equal(await start(), 0);
-  await say("a hall", []);
-  assert.ok(!server.seen.asked.at(-1).tools.includes("find_houses"), "nothing is added without a file");
+  assert.equal(await start(), OWN.length, "the houses that come with the app");
+  await app.evaluate("(skyplandl.store.begin(), true)");
+  const own = await say("a house of yours", [["find_houses", {}]], [["place_house", { id: OWN[0].id }]]);
+  assert.match(own.results[0], new RegExp(`^${OWN.length} of ${OWN.length} houses match`));
+  assert.match(own.told[0], /^(placed|replaced)/);
+  assert.equal((await shown()).wrong, 0);
   await app.close();
 
   assert.equal(await start("{"), 0);
