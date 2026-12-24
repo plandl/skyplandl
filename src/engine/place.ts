@@ -3,7 +3,7 @@
 // out here, from the street, the garden or the sun, and the room inside the fence; PlanDL then checks the whole file.
 
 import { formatPlan, resolveSource } from "@plandl/core";
-import type { Point, ResolvedPlan } from "@plandl/core";
+import type { Point, ResolvedPlan, ResolvedSocket } from "@plandl/core";
 import { built, EMPTY_PLOT, housesOf, planKeys, plotKey, withoutLostPaths } from "./house.ts";
 import { planOf } from "./houses.ts";
 import { optionsOf, pickedIn } from "./options.ts";
@@ -73,7 +73,16 @@ const steps = (from: number, to: number): number[] => (to < from ? [] : [...Arra
 interface Facing {
   front: Side | undefined;
   living: Partial<Record<Side, number>>;
+  /** With its outside steps, mm. */
   size: [number, number];
+  /** How far those go out from it on each side, mm. */
+  steps: Record<Side, number>;
+}
+
+/** The ground a building takes, its outside steps included. */
+function groundOf({ bounds, steps }: ResolvedSocket): Rect {
+  const all = [bounds, ...(steps ?? []).map(({ ground }) => ground)];
+  return { minX: Math.min(...all.map(({ minX }) => minX)), maxX: Math.max(...all.map(({ maxX }) => maxX)), minY: Math.min(...all.map(({ minY }) => minY)), maxY: Math.max(...all.map(({ maxY }) => maxY)) };
 }
 
 function facingOf(key: string, plan: unknown): Facing | undefined {
@@ -97,10 +106,16 @@ function facingOf(key: string, plan: unknown): Facing | undefined {
     if (!rooms.has(room) || inferred || inWindow || !SIDES.includes(at) || !(type === "WINDOW" || glass)) continue;
     living[at] = (living[at] ?? 0) + width;
   }
-  return { front: entrance.door ? (entrance.side.toLowerCase() as Side) : undefined, living, size: [bounds.maxX - bounds.minX, bounds.maxY - bounds.minY] };
+  const ground = groundOf(socket);
+  const steps = { top: Math.ceil(ground.maxY - bounds.maxY), right: Math.ceil(ground.maxX - bounds.maxX), bottom: Math.ceil(bounds.minY - ground.minY), left: Math.ceil(bounds.minX - ground.minX) };
+  return {
+    front: entrance.door ? (entrance.side.toLowerCase() as Side) : undefined, living, steps,
+    size: [bounds.maxX - bounds.minX + steps.left + steps.right, bounds.maxY - bounds.minY + steps.bottom + steps.top]
+  };
 }
 
-const turned = ({ front, living, size }: Facing, turn: Turn): Facing => ({
+const turned = ({ front, living, size, steps }: Facing, turn: Turn): Facing => ({
+  steps: Object.fromEntries(Object.entries(steps).map(([side, length]) => [sideAfter(side as Side, turn), length])) as Facing["steps"],
   front: front && sideAfter(front, turn),
   living: Object.fromEntries(Object.entries(living).map(([side, width]) => [sideAfter(side as Side, turn), width])),
   size: turn.quarters % 2 === 0 ? size : [size[1], size[0]]
@@ -131,7 +146,7 @@ function siteOf(plan: ResolvedPlan | undefined, house: string): Site | undefined
     const [x, y] = (["x", "y"] as const).map((axis) => (Math.min(...footprint.map((one) => one[axis])) + Math.max(...footprint.map((one) => one[axis]))) / 2) as [number, number];
     return { minX: x - TRUNK, maxX: x + TRUNK, minY: y - TRUNK, maxY: y + TRUNK };
   });
-  const others = (plan.sockets ?? []).filter(({ name }) => name !== house).map(({ bounds }) => bounds);
+  const others = (plan.sockets ?? []).filter(({ name }) => name !== house).map(groundOf);
   return { bounds: plot.bounds, points: plot.points, taken: [...trunks, ...others], street, sun };
 }
 
@@ -177,7 +192,7 @@ function isFree({ points, taken }: Site, [x, y]: [number, number], [width, depth
   return !points.some((one) => one.x > minX + IN && one.x < maxX - IN && one.y > minY + IN && one.y < maxY - IN);
 }
 
-/** Where to stand a house of this size, its bottom left corner, the best first. */
+/** Where to stand a house of this size, the bottom left corner of its ground, the best first. */
 function spots(size: [number, number], site: Site, stood: Rect | undefined): [number, number][] {
   const [width, depth] = size;
   const { bounds, street = "bottom" } = site;
@@ -296,7 +311,8 @@ export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: W
   }
 
   // What a house stood on, and how: one that is only begun says nothing of where the next should stand.
-  const ground = main?.placement?.bounds;
+  const socket = main && plan?.sockets?.find(({ name }) => name === main.name);
+  const ground = socket ? groundOf(socket) : main?.placement?.bounds;
   const area = ({ minX, maxX, minY, maxY }: Rect): number => (maxX - minX) * (maxY - minY);
   const stood = ground && area(ground) > 0.6 * facing.size[0] * facing.size[1] ? ground : undefined;
   const roomOn = ({ bounds }: Site, [width, depth]: [number, number]): boolean => width <= bounds.maxX - bounds.minX && depth <= bounds.maxY - bounds.minY;
@@ -317,7 +333,7 @@ export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: W
       const { rotate: _r, mirror: _m, size: _s, ...kept } = entry[1];
       // Switching an option leaves the house where it is, as long as it fits there.
       const { from: _f, anchor: _a, ...loose } = kept;
-      const places = [...(same && !found && !rotate && !flip ? [kept] : []), ...spots(way.faces.size, on, larger ? undefined : stood).map((at) => ({ ...loose, at }))];
+      const places = [...(same && !found && !rotate && !flip ? [kept] : []), ...spots(way.faces.size, on, larger ? undefined : stood).map(([x, y]) => ({ ...loose, at: [x + way.faces.steps.left, y + way.faces.steps.bottom] }))];
       for (const place of places) {
         if ((tries += 1) > TRIES) return without?.();
         const put = { ...base, [land]: { ...(base[land] as Json), [entry[0]]: place } };
