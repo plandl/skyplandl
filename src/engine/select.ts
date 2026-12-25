@@ -5,6 +5,7 @@ import type { ResolvedPlan } from "@plandl/core";
 import type { Scene3D, Solid } from "@plandl/3d";
 import { houses, placedIn, read, sameKeys, spacesIn } from "./hand.ts";
 import type { End, House, Point } from "./hand.ts";
+import { movedHome } from "./home.ts";
 import { outdoors } from "./hand-plot.ts";
 import type { Json } from "./plan.ts";
 
@@ -317,6 +318,7 @@ export class Selection {
 
   /** The same thing in the changed plan. With one line more or fewer, the line at the same place is the same. */
   private static again({ held, place }: Chosen, plan: ResolvedPlan, json: Json): Held | undefined {
+    if (held.kind === "placed" && read(json, held.keys) === undefined) return { ...held, keys: movedHome(json, held.keys) ?? held.keys };
     if (!("index" in held) || !place) return held;
     const all = placesOf(held, plan, json);
     if (!all) return undefined;

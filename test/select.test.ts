@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { buildScene } from "@plandl/3d";
 import type { Scene3D, Solid } from "@plandl/3d";
+import { houses, moveTo } from "../src/engine/hand.ts";
 import { PlanStore } from "../src/engine/plan.ts";
 import type { Json } from "../src/engine/plan.ts";
 import { heldAt, marksOf, Selection } from "../src/engine/select.ts";
@@ -96,7 +97,7 @@ test("in a house of two storeys the room is the one on that storey", () => {
   const room = (name: string): Json => ({ [`room:${name}`]: { type: "bedroom", x: [0, 1], y: [0, 1] } });
   const store = new PlanStore();
   store.begin();
-  assert.deepEqual(store.apply({ "plan:House": { grid: { lines_x: [7000], lines_y: [6000] }, "storey:Ground": { height: 2700, ...room("Low") }, "storey:Upper": { height: 2700, ...room("High") } } }).errors, []);
+  assert.deepEqual(store.apply({ "plan:House": { grid: { lines_x: [7000], lines_y: [6000] }, "storey:Ground": { level: 0, height: 2700, ...room("Low") }, "storey:Upper": { level: 1, height: 2700, ...room("High") } } }).errors, []);
   const scene = sceneOf(store);
   const floors = scene.solids.filter(({ id }) => /^House\/slab:\d+:\d+$/.test(id));
   const [low, high] = [floors.find(({ id }) => id.includes("slab:0"))!, floors.find(({ id }) => id.includes("slab:1"))!];
@@ -125,6 +126,14 @@ test("a selection stays with its thing, goes with it, and comes back when that i
   change({ "plan:House": { "room:Living": { window: { width: 1800 } } } });
   store.undo(2);
   assert.equal(selection.held, undefined, "not after something else was done");
+
+  // A door slid along its wall is written in a room, and comes back out when that is undone.
+  const door: Held = { kind: "placed", house: "plan:House House", keys: ["plan:House", "door:Living-Kitchen"] };
+  selection.choose(door, store.plan, store.json);
+  store.move(moveTo(houses(store.plan!, store.json)[0]!, store.json, door.keys, { x: 5000, y: 2600 })!, "door");
+  assert.deepEqual(selection.held, { ...door, keys: ["plan:House", "room:Kitchen", "door:Living-Kitchen"] });
+  store.undo();
+  assert.deepEqual(selection.held, door);
 
   // A wall is known by its place: a line more to its left makes it the next one.
   selection.choose({ kind: "line", house: "plan:House House", axis: "x", index: 1 }, store.plan, store.json);

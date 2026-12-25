@@ -8,7 +8,7 @@ import type { ResolvedPlan } from "@plandl/core";
 import { renderSvg } from "@plandl/svg";
 import type { ViewerHandle } from "@plandl/viewer";
 import { describeChanges, named, roomName, sizeOf } from "../engine/describe.ts";
-import { centreOf, endsOf, houses, lineAt, moveLine, moveTo, placedIn, read, resizeWindow, spacesIn } from "../engine/hand.ts";
+import { centreOf, endsOf, houses, lineAt, moveLine, moveTo, placedIn, read, resizeWindow, sameKeys, spacesIn } from "../engine/hand.ts";
 import type { Move, Point } from "../engine/hand.ts";
 import { middleOf, moveLand, moveOutdoor, outdoors } from "../engine/hand-plot.ts";
 import type { Picked } from "../engine/builder.ts";
@@ -74,6 +74,11 @@ const HANDLE = 13;
 const SVG = "http://www.w3.org/2000/svg";
 
 const metres = (length: number): string => `${(Math.round(length / 10) / 100).toFixed(2)} m`;
+/** What is held, under the keys it has once it is moved: a door slid along its wall is written in a room then. */
+function heldIn(held: Held, move: Move | undefined): Held {
+  const went = held.kind === "placed" ? move?.edits.find((edit) => edit.kind === "rehomed" && sameKeys(edit.keys, held.keys)) : undefined;
+  return went?.kind === "rehomed" ? { ...held, keys: went.to } as Held : held;
+}
 /** What is selected by a press on it: an end of a window is the window. */
 const whole = (held: Held): Held => (held.kind === "end" ? { kind: "placed", house: held.house, keys: held.keys } : held);
 
@@ -568,7 +573,7 @@ export class Editor {
 
   draw(): void {
     const { plan } = this;
-    const held = this.drag?.started ? this.drag.held : undefined;
+    const held = this.drag?.started ? heldIn(this.drag.held, this.drag.move) : undefined;
     const marks: string[] = [];
     let tag = "";
     let place: Point | undefined;
