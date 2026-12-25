@@ -32,13 +32,20 @@ export interface StepReport {
   quick: boolean;
 }
 
+/** What is selected at some moment: which thing it is, and what the model is told of it, as it is when asked. */
+export interface Picked {
+  id: string;
+  /** Undefined once the thing is gone. */
+  now(): string | undefined;
+}
+
 export interface BuilderHost {
   show(command: ViewCommand): { ok: boolean; said: string };
   isRoom(words: string): boolean;
   /** What is on screen, for the model. */
   view(): string;
-  /** What the person has selected on the plan, or is moving, for the model. */
-  picked?(): string | undefined;
+  /** What the person has selected, in whichever view, or is moving. */
+  picked?(): Picked | undefined;
   file(action: "save" | "open" | "new"): Promise<string>;
   onState(state: BuilderState): void;
   onReport(report: StepReport): void;
@@ -100,6 +107,22 @@ interface Work {
   refused: string | undefined;
 }
 
+/** Words, and what was selected as they came. */
+interface Pointed {
+  words: string;
+  picked: Picked;
+}
+
+/** What was selected, for the model: one thing, or each with the words said while it was. */
+function selection(pointed: readonly Pointed[]): string | undefined {
+  const there = pointed.flatMap(({ words, picked }) => {
+    const now = picked.now();
+    return now === undefined ? [] : [{ words, now }];
+  });
+  if (there.length === 0) return undefined;
+  return there.map(({ words, now }) => (there.length === 1 ? `SELECTED: ${now}` : `SELECTED while they said "${words}": ${now}`)).join("\n");
+}
+
 export class Builder {
   private readonly store: PlanStore;
   private readonly transcript: Transcript;
@@ -111,7 +134,10 @@ export class Builder {
   /** Said since the last pause, and not yet compared with the plan. */
   private unreviewed = "";
   /** What was selected when that was said: "this" in it is not what is selected later. */
-  private meant: string | undefined;
+  private meant: Pointed[] = [];
+  /** What was selected as the words came that nobody has acted on yet. */
+  private pointed: Pointed[] = [];
+  private reached = 0;
   private readonly recent: { text: string; step: number }[] = [];
   private readonly houses: () => Houses | undefined;
   /** What the last search found, and in which step. */
@@ -153,15 +179,39 @@ export class Builder {
   }
 
   private heard(): void {
+    this.point();
     if (this.running && interrupts(this.transcript.pending.text)) this.running.abort();
     this.schedule();
+  }
+
+  /** Words come a little after they are spoken, and may wait for a step to end: what is selected goes with them. */
+  private point(): void {
+    const { text } = this.transcript.pending;
+    // Other words than those before: the plan was begun anew.
+    if (text.length < this.reached) { this.reached = 0; this.pointed = []; }
+    const words = text.slice(this.reached).trim();
+    this.reached = text.length;
+    const picked = this.host.picked?.();
+    if (!picked || words === "") return;
+    const last = this.pointed.at(-1);
+    if (last?.picked.id === picked.id) last.words += ` ${words}`;
+    else this.pointed.push({ words, picked });
+  }
+
+  /** The new words, with what was selected as they came; or else what has been selected since. */
+  private take(): { words: string; pointed: Pointed[] } {
+    const words = this.transcript.take();
+    const [{ pointed }, picked] = [this, this.host.picked?.()];
+    this.pointed = [];
+    this.reached = 0;
+    return { words, pointed: words === "" ? [] : pointed.length > 0 ? pointed : picked ? [{ words, picked }] : [] };
   }
 
   /** Stops the step being done; what it has changed so far stays, as one step to undo. */
   stop(): void {
     this.running?.abort();
     this.unreviewed = "";
-    this.transcript.take();
+    this.take();
     clearTimeout(this.timer);
   }
 
@@ -186,11 +236,12 @@ export class Builder {
 
   private async run(review = false): Promise<void> {
     if (this.running) return;
-    const words = review ? this.unreviewed : this.transcript.take();
+    const { words, pointed } = review ? { words: this.unreviewed, pointed: this.meant } : this.take();
     if (review) this.unreviewed = "";
     if (words === "") return;
-    const selected = review ? this.meant : this.host.picked?.();
-    if (!review) this.meant = selected ?? (this.unreviewed === "" ? undefined : this.meant);
+    const selected = selection(pointed);
+    if (!review && (pointed.length > 0 || this.unreviewed === "")) this.meant = pointed;
+    const names = review ? "" : pointed.flatMap(({ picked }) => picked.now()?.split(" (")[0] ?? []).join(", ");
     const controller = new AbortController();
     this.running = controller;
     this.host.onState("building");
@@ -214,7 +265,7 @@ export class Builder {
     }
     this.store.endStep();
     if (!report.quick) report.done.unshift(...this.told, ...this.changesSince());
-    if (!review || report.done.length + report.failed.length > 0) this.remember(report, controller.signal.aborted, step, goesOn, review ? undefined : selected);
+    if (!review || report.done.length + report.failed.length > 0) this.remember(report, controller.signal.aborted, step, goesOn, names);
     this.running = undefined;
     // The words that came meanwhile first: the voice reports when all is done.
     this.schedule();
@@ -229,14 +280,14 @@ export class Builder {
     return describeChanges(changes, this.since.json, json, plan, this.since.plan);
   }
 
-  private remember({ heard, done, failed }: StepReport, stopped: boolean, step: number, goesOn: boolean, selected: string | undefined): void {
+  private remember({ heard, done, failed }: StepReport, stopped: boolean, step: number, goesOn: boolean, selected: string): void {
     const what = [...done, ...(this.placed ? [`house ${this.placed}`] : []), ...failed.map((one) => `could not: ${one}`), ...(stopped ? ["stopped by the person"] : [])];
     const last = this.recent.findLast((one) => one.step === step);
     if (goesOn && last) {
       last.text += `; then ${what.join("; ")}`;
       return;
     }
-    this.note(`"${heard}"${selected ? ` (selected: ${selected.split(" (")[0]})` : ""} -> ${what.join("; ") || "nothing"}`, step);
+    this.note(`"${heard}"${selected ? ` (selected: ${selected})` : ""} -> ${what.join("; ") || "nothing"}`, step);
   }
 
   /** What was done lately, with how many steps back each change is. */
@@ -275,7 +326,7 @@ export class Builder {
       `ROOMS\n${roomLines(plan)}`,
       warnings.length > 0 ? `CHECKER'S WARNINGS (a plan still being described has some)\n${warnings.slice(0, NOTES).map((one) => `- ${diagnosticLine(one)}`).join("\n")}` : "",
       `ON SCREEN: ${this.host.view()}`,
-      selected ? `SELECTED: ${selected}` : "",
+      selected ?? "",
       this.recent.length > 0 ? `DONE RECENTLY (what was said -> what was done; each that changed the plan is a step for undo, the last is 1)\n${this.steps()}` : "",
       this.found && this.store.stepId - this.found.step <= REMEMBERED ? `HOUSES FOUND lately with ${this.found.best}` : "",
       `CONVERSATION SO FAR\n${this.transcript.recent()}`,
@@ -336,12 +387,11 @@ export class Builder {
         this.store.seen();
         messages.push({ role: "user", content: `Meanwhile the person moved things by hand. Leave them there.\nPLAN NOW\n${JSON.stringify(this.store.json)}` });
       }
-      const more = this.transcript.take();
+      const { words: more, pointed } = this.take();
       if (more) {
         report.heard += ` ${more}`;
-        const now = this.host.picked?.();
-        this.meant = now ?? this.meant;
-        messages.push({ role: "user", content: `The person has gone on.${now ? ` SELECTED: ${now}` : " Nothing is selected."} NEW WORDS\n"${more}"` });
+        if (pointed.length > 0) this.meant = pointed;
+        messages.push({ role: "user", content: `The person has gone on. ${selection(pointed) ?? "Nothing is selected."}\nNEW WORDS\n"${more}"` });
       }
     }
   }

@@ -2,7 +2,7 @@
 
 Talk, and a floor plan is built as you speak. SkyPlanDL is a desktop app: you describe a home, and its plan grows on the screen while you are still talking. Change it, look at it in 3D and walk through it, all by voice. You say it "Sky Plandel".
 
-![A house is described and appears room by room, then is seen in 3D and walked through](docs/demo.webp)
+![The plan fills the window. A house is described, the words appear over the plan as they are said, and it grows room by room, then is seen in 3D and walked through](docs/demo.webp)
 
 *The app's built-in demo: scripted words and answers, run by the same engine as a real conversation.*
 
@@ -12,6 +12,7 @@ Talk, and a floor plan is built as you speak. SkyPlanDL is a desktop app: you de
 - **Move things while you talk.** Drag a wall, a door, the sofa, a tree or the fence, even while the AI is changing the plan: both changes are kept.
 - **Walk through it.** "Show me in 3D." "Walk me through the house." "Go to the kitchen." The plan can change during the walk, and you stay where you are.
 - **Interrupt it.** The app listens while it speaks and stops when you do. Esc stops whatever it is doing.
+- **Nothing but the plan.** The plan fills the window. The microphone button and the words you are saying lie over it, and the words fade once they are done.
 - **Your files.** Plans are open [PlanDL](https://plandl.org) files (`.plandl.json`), opened and saved wherever you like.
 
 It is an early version, made on macOS. CI installs it and plays its demo on macOS, Windows and Ubuntu. Talking has been tried with recorded speech on macOS only, not yet on Windows or Linux.
@@ -65,7 +66,9 @@ macOS asks once whether SkyPlanDL may use the microphone. Started with `npm star
 
 Let the voice finish, or pause a moment after it stops: words said over it can lose their beginning, because the echo canceller takes them out with the voice.
 
-You can also type instead of talking, in the box beside the microphone.
+The app is made for talking and dragging: there is nothing to type in. The microphone button shows what it is doing: Talk, Connecting, Listening with a wave that moves with your voice, Muted, or Try again when something went wrong, with the reason above it. Space presses it, and so does ⇧⌘M (Ctrl+Shift+M). While the plan is being changed a Stop button stands beside it; Esc does the same.
+
+Your words appear over the plan as you say them, and under them what the app answers or did. Both fade after a moment; a question stays until you answer. They step aside when you drag something under them. No list of the conversation is kept on the screen.
 
 **Choose the model that draws** in Settings (⌘, or Ctrl+,), next to the key. Each says what an hour costs and what to expect: the cheapest make mistakes. It holds from your next words and is remembered. The voice is always Muse: in our trials no other wrote down the words while they were being said.
 
@@ -77,7 +80,14 @@ A new plan starts from the land: an empty plot. Drag its fences and corners to i
 
 - **Drag what is there** in the 2D plan: walls by their grid lines, doors, windows, furniture, the gate, trees and other garden things, and the house by the handle at its corner. Drag either end of a window to make it wider or narrower. Paths find their own way from the gate to the door, so they follow. Dragging adds nothing new: for that, say it.
 - **Together with the AI.** You can drag while it is changing the plan, and both changes are kept. Where the two disagree, what you put by hand stays, and the AI is told. Every drag is one step to undo.
-- **Point and say.** Click a window, a piece of furniture, a wall or a room: it is named above the text box, and the AI knows it is selected. Then say "make this wider", "remove it" or "put a table in here". Esc, or a click beside the plan, selects nothing.
+
+## Point and say
+
+Click a window, a piece of furniture, a wall or a room, in 2D, in 3D, from outside or on a walk. It is marked in the picture and named above the microphone, and the AI knows it is selected. Then say "make this wider", "remove it", "put a table in here" or "what is this?". You can click while you talk: "this" is what was selected when you said it.
+
+- It stays selected from view to view, until you click something else, or nothing, or press Esc. If it is removed, undo brings it back selected.
+- A drag turns the picture and selects nothing. A click on a door still opens or shuts it, and one on a fireplace lights it; both are selected too.
+- On a walk, a click on the floor takes you there, so to select the room click its ceiling.
 
 ## What is sent, and where
 
@@ -85,8 +95,8 @@ Everything goes to [OpenRouter](https://openrouter.ai/privacy), which passes it 
 
 | What | When | To |
 | --- | --- | --- |
-| The microphone's sound | From pressing Talk until you mute it or it disconnects; the wave beside the button shows it | Meta's Muse Realtime Voice 1.0, the voice |
-| The words said and typed, the plan, and what is on screen | After each phrase | The builder, the model that draws: OpenAI's or Anthropic's, as chosen in Settings |
+| The microphone's sound | From pressing Talk until you mute it or it disconnects; the wave on the button shows it | Meta's Muse Realtime Voice 1.0, the voice |
+| The words said, the plan, what is on screen and what is selected | After each phrase | The builder, the model that draws: OpenAI's or Anthropic's, as chosen in Settings |
 | Short facts about what was done, for the voice to say | When you stop speaking | Muse |
 
 Muted, no sound is sent. After two and a half minutes of silence, or 45 seconds muted, the voice disconnects by itself.
@@ -140,7 +150,9 @@ npm run test:rust    # the app's process, and the protocols of the models
 npm run build:drive  # the app, made to be driven by the checks; then:
 npm run check:demo   # the demo in the real window
 npm run check:awake  # the app keeps its pace while its window cannot be seen (macOS)
+npm run check:window # what lies over the plan: the microphone, the words, a first run without a key
 npm run check:hand   # moving things by hand, also while the plan is being changed
+npm run check:select # selecting by a click, in 2D, in 3D and on a walk
 npm run check:motion # changes in motion: they end as the plan is, whatever comes meanwhile
 npm run check:models # choosing the model that draws, with a stand-in for OpenRouter
 npm run check:voice  # recorded speech through the microphone's way to a stand-in for OpenRouter (macOS)

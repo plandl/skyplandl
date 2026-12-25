@@ -51,7 +51,7 @@ export class Director {
   private plan: ResolvedPlan | undefined;
   /** Counts the walks: a newer one stops the older. */
   private walk = 0;
-  private touring = false;
+  touring = false;
 
   constructor(viewer: Viewer, options: DirectorOptions = {}) {
     this.viewer = viewer;

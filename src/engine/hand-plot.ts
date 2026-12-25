@@ -21,6 +21,8 @@ export interface Outdoor {
   outline: Point[];
   /** Round: a tree's crown, a bush. */
   round: boolean;
+  /** The compiler's line for it, by which the 3D model names it too. */
+  line: number;
 }
 
 const round = (value: number): number => Math.round(value / STEP) * STEP;
@@ -37,7 +39,7 @@ export function outdoors(plan: ResolvedPlan, json: Json): Outdoor[] {
   const pair = <T extends { location: { line: number } }>(kind: string, items: readonly T[], make: (item: T) => Pick<Outdoor, "kind" | "outline" | "round">): void => {
     const keys = keysOf(kind);
     if (keys.length !== items.length) return;
-    [...items].sort((a, b) => a.location.line - b.location.line).forEach((item, index) => found.push({ keys: keys[index]!, ...make(item) }));
+    [...items].sort((a, b) => a.location.line - b.location.line).forEach((item, index) => found.push({ keys: keys[index]!, line: item.location.line, ...make(item) }));
   };
   for (const type of new Set(plan.furniture.map((one) => one.type))) {
     pair(type.toLowerCase(), plan.furniture.filter((one) => one.type === type), ({ footprint }: ResolvedFurniture) => ({ kind: "garden", outline: footprint, round: type === "TREE" || type === "BUSH" }));

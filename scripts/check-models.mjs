@@ -26,7 +26,7 @@ const chosen = async () => {
 };
 const say = async (words) => {
   const before = server.seen.requests;
-  await app.evaluate(`(document.getElementById('text').value = ${JSON.stringify(words)}, document.getElementById('send').click(), true)`);
+  await app.evaluate(`(skyplandl.hear(${JSON.stringify(words)}), true)`);
   for (let waited = 0; server.seen.requests === before && waited < 8000; waited += 50) await sleep(50);
   await app.until("skyplandl.transcript.pending.words === 0 && skyplandl.builder.settled", 15_000);
   const asked = server.seen.asked.slice(before);

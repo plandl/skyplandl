@@ -25,12 +25,12 @@ delete process.env.SKYPLANDL_PLANS;
 const data = mkdtempSync(join(tmpdir(), "skyplandl-"));
 let app;
 
-/** Types words the stand-in answers with these calls, and after a search with those. Gives what was done and how long it took. */
+/** Gives the app words, as if heard, which the stand-in answers with these calls, and after a search with those. Gives what was done and how long it took. */
 const say = async (words, calls, then) => {
   server.expect({ says: words, answers: [{ heard: /./, calls, ...(then ? { repair: then } : {}) }] });
   const before = await app.evaluate("(window.told = skyplandl.deeds.length, skyplandl.calls.length)");
   const asked = server.seen.requests;
-  await app.evaluate(`(document.getElementById('text').value = ${JSON.stringify(words)}, document.getElementById('send').click(), true)`);
+  await app.evaluate(`(skyplandl.hear(${JSON.stringify(words)}), true)`);
   for (let waited = 0; server.seen.requests === asked && waited < 8000; waited += 50) await sleep(50);
   await app.until("skyplandl.transcript.pending.words === 0 && skyplandl.builder.settled", 30_000);
   const told = await app.evaluate("skyplandl.deeds.slice(window.told).map(({ text, failed }) => (failed ? 'FAILED ' : '') + text)");
@@ -58,7 +58,7 @@ try {
   await app.close();
 
   assert.equal(await start("{"), 0);
-  assert.match(await app.evaluate("document.querySelector('#status.problem').textContent"), /damaged/);
+  assert.match(await app.evaluate("document.getElementById('problem-text').textContent"), /damaged/);
   await say("a hall", [["change_plan", { patch: { grid: { lines_x: [4000], lines_y: [3000] }, "room:Hall": { type: "circulation", x: [0, 1], y: [0, 1] } } }]]);
   assert.deepEqual((await shown()).rooms, ["Hall"], "the app goes on without it");
   await app.close();
@@ -66,7 +66,7 @@ try {
   // A file that is named goes before the one in the app's folder, which is still the damaged one.
   process.env.SKYPLANDL_PLANS = join(data, "named.json");
   assert.equal(await start(), 0);
-  assert.match(await app.evaluate("document.querySelector('#status.problem').textContent"), /cannot be read/);
+  assert.match(await app.evaluate("document.getElementById('problem-text').textContent"), /cannot be read/);
   await app.close();
   writeFileSync(process.env.SKYPLANDL_PLANS, text);
   assert.equal(await start(), plans.length);

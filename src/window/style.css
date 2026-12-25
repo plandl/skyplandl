@@ -1,7 +1,7 @@
 @import "@plandl/viewer/style.css";
 
-/* The conversation at the side, and the drawing in the rest of the window, from the empty plot on. Before the first word
-   the side has something to begin with. The side is the system's own translucent material; the plan lies on a sheet over it. */
+/* The plan fills the window, in 2D, in 3D and on a walk. Everything else lies over it: the bar, the microphone with the
+   words above it, the viewer's own controls along the foot, and before the first word something to begin with. */
 :root {
   color-scheme: light dark;
   --ink: light-dark(#1d1d1f, #f2f2f3);
@@ -9,18 +9,20 @@
   --ink-3: light-dark(#6a6b70, #9d9ea4);
   --line: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.12));
   --sheet: light-dark(#ffffff, #232325);
-  --side: light-dark(rgb(246 246 247 / 0.72), rgb(30 30 32 / 0.68));
+  --glass: light-dark(rgb(255 255 255 / 0.86), rgb(38 38 41 / 0.86));
   --field: light-dark(#ffffff, #2f2f32);
-  --bubble: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.09));
   --hover: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.09));
   --sky: light-dark(#0b6fcb, #5cb0ff);
-  --sky-wash: light-dark(rgb(11 111 203 / 0.1), rgb(92 176 255 / 0.16));
   --on-sky: light-dark(#ffffff, #0c1b2a);
   --bad: light-dark(#b3261e, #ff9a91);
-  --lift: 0 0 0 0.5px var(--line), 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px rgb(0 0 0 / 0.07);
+  --lift: 0 0 0 0.5px var(--line), 0 1px 3px rgb(0 0 0 / 0.14), 0 6px 20px rgb(0 0 0 / 0.1);
+  /* The words lie on the dark of a film's captions, over a white drawing and a green lawn alike. */
+  --caption: rgb(17 19 23 / 0.86);
   --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
   --bar: 52px;
-  --talk: 372px;
+  /* The viewer's controls and the room under them, measured by app.ts: they grow when the Sun strip opens. */
+  --foot: 60px;
+  --mic: 56px;
   font: 400 14px / 1.5 -apple-system, system-ui, "Segoe UI", sans-serif;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
@@ -35,7 +37,7 @@
   --plandl-color-rule-2: var(--line);
   --plandl-color-accent: var(--sky);
   --plandl-color-accent-deep: var(--sky);
-  --plandl-color-accent-wash: var(--sky-wash);
+  --plandl-color-accent-wash: color-mix(in srgb, var(--sky) 16%, var(--field));
   --plandl-color-accent-ink: var(--on-sky);
   --plandl-color-focus: var(--sky);
   --plandl-radius-input: 9px;
@@ -47,56 +49,65 @@
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--side); cursor: default; user-select: none; -webkit-user-select: none; }
-#lines, textarea, input { user-select: text; -webkit-user-select: text; }
-button, input, textarea { font: inherit; color: inherit; }
+body { margin: 0; overflow: hidden; background: var(--sheet); cursor: default; user-select: none; -webkit-user-select: none; }
+input { user-select: text; -webkit-user-select: text; }
+button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: default; }
 :is(button, input):focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 svg .full { fill: currentColor; stroke: none; }
+.hidden { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.spread { flex: 1; }
+/* What would lie over the thing being dragged steps aside, and the drag goes on under it. */
+:is(.glass, .captions, .selected, .problem-note, .controls, #plan .plandl-view-caption, #plan .plandl-zoom, #plan .plandl-north) { transition: opacity 0.16s; }
+[data-aside] { opacity: 0.12 !important; pointer-events: none !important; }
+
+/* ---- The plan */
+
+#plan { position: absolute; inset: 0; margin: 0; }
+#plan .plandl-view-canvas { position: absolute; inset: 0; border: 0; border-radius: 0; }
+/* The whole plan clear of what lies over it, however tall it is; zoomed or moved, it goes under. */
+#plan .plandl-drawing { height: 100%; padding: calc(var(--bar) + 6px) 14px calc(var(--foot) + var(--mic) + 24px); }
+#plan .plandl-drawing > svg { height: 100%; }
+/* The viewer gives the model the height it had when 3D was turned on; here it follows the window. */
+#plan .plandl-3d { height: 100% !important; }
+#plan .plandl-hint { top: calc(var(--bar) + 6px); }
+#plan .plandl-zoom { left: 14px; bottom: calc(var(--foot) + 12px); }
+#plan .plandl-north { right: 14px; bottom: calc(var(--foot) + 12px); }
+
+/* The viewer's controls: only the buttons take presses, and their menus open over everything. */
+#plan .plandl-view-caption { position: absolute; inset: auto 14px 14px; z-index: 8; pointer-events: none; }
+#plan .plandl-controls { display: flex; flex-direction: column; gap: 8px; margin: 0; font-size: 13px; }
+#plan .plandl-sun-panel { order: -1; margin: 0; }
+#plan .plandl-controls :is(button, label, summary, .plandl-menu, .plandl-sun-panel) { pointer-events: auto; }
+#plan .plandl-controls :is(.plandl-segmented, .plandl-tool, .plandl-chip > span, .plandl-sun-panel) { box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
+
+/* What does nothing in a view is greyed, not see-through: grass shows behind it. */
+#plan .plandl-controls :is(.plandl-tool:disabled, .plandl-chip:has(input:disabled)) { opacity: 1; }
+#plan .plandl-controls :is(.plandl-tool:disabled, .plandl-chip:has(input:disabled) > span) { border-color: var(--line); background: color-mix(in srgb, var(--field) 82%, transparent); color: color-mix(in srgb, var(--ink-3) 62%, transparent); }
 
 /* ---- The bar, which moves the window */
 
-.bar { position: absolute; inset: 0 0 auto; z-index: 10; height: var(--bar); display: flex; align-items: center; gap: 4px; padding: 0 14px; }
-[data-platform="darwin"] .bar { padding-left: 88px; }
-.bar h1 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar h1 { padding-left: max(8px, calc(var(--talk) - 158px)); transition: padding 0.34s var(--ease); }
-[data-folded] .bar h1 { padding-left: 8px; }
+.bar { position: absolute; inset: 0 0 auto; z-index: 10; height: var(--bar); display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+[data-platform="darwin"] .bar { padding-left: 92px; }
+.glass { display: flex; align-items: center; flex: none; height: 36px; padding: 0 3px; border-radius: 11px; background: var(--glass); box-shadow: var(--lift); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); }
+.title { flex: 0 1 auto; gap: 10px; padding: 0 13px; }
+.title h1 { margin: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-unsaved] #name::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--ink-3); vertical-align: 2px; }
-.cost { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 6px; }
-.group { display: flex; margin-right: 4px; }
+.cost { flex: none; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cost:empty { display: none; }
 
-.icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0; border-radius: 8px; color: var(--ink-2); }
+.icon { display: grid; place-items: center; flex: none; width: 32px; height: 30px; padding: 0; border-radius: 8px; color: var(--ink-2); }
 .icon svg { width: 18px; height: 18px; }
 .quiet { height: 30px; padding: 0 11px; border-radius: 8px; color: var(--ink-2); font-size: 13px; font-weight: 500; }
-.strong { background: var(--field); color: var(--ink); box-shadow: 0 0 0 0.5px var(--line), 0 1px 2px rgb(0 0 0 / 0.06); }
 :is(.icon, .quiet):hover:enabled { background: var(--hover); color: var(--ink); }
-.strong:hover:enabled { background: color-mix(in srgb, var(--field) 92%, var(--ink)); }
 :is(.icon, .quiet):active:enabled { transform: scale(0.96); }
 :is(.icon, .quiet):disabled { opacity: 0.35; }
 .danger { color: var(--bad); }
 
-/* ---- The two sides */
-
-main { display: grid; grid-template-columns: var(--talk) minmax(0, 1fr); height: 100%; transition: grid-template-columns 0.34s var(--ease); }
-[data-folded] main { grid-template-columns: 0 minmax(0, 1fr); }
-
-.stage { padding: var(--bar) 10px 10px 0; min-height: 0; }
-[data-folded] .stage { padding-left: 10px; }
-#plan { position: relative; height: 100%; margin: 0; display: flex; flex-direction: column; padding: 8px; border-radius: 14px; background: var(--sheet); box-shadow: var(--lift); }
-#plan .plandl-view-canvas { flex: 1; min-height: 0; border: 0; border-radius: 8px; }
-/* The whole plan in the window, however tall it is. */
-#plan .plandl-drawing, #plan .plandl-drawing > svg { height: 100%; }
-/* The viewer gives the model the height it had when 3D was turned on; here it follows the window. */
-#plan .plandl-3d { height: 100% !important; }
-#plan .plandl-controls { font-size: 13px; }
-
-.talk { display: flex; flex-direction: column; width: var(--talk); min-height: 0; height: 100%; padding: var(--bar) 14px 14px; overflow: hidden; transition: transform 0.34s var(--ease), opacity 0.2s; }
-[data-folded] .talk { transform: translateX(-24px); opacity: 0; visibility: hidden; }
-
 /* ---- Moving things on the drawing */
 
-#plan .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; border-radius: 14px; pointer-events: none; z-index: 3; }
+#plan .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 3; }
 .marks > :is(polygon, circle, polyline) { fill: color-mix(in srgb, var(--mark) 12%, transparent); stroke: var(--mark); stroke-width: 1.5; }
 .marks > .line { fill: none; stroke-width: 3; }
 .marks > .over { stroke-opacity: 0.75; }
@@ -108,85 +119,106 @@ main { display: grid; grid-template-columns: var(--talk) minmax(0, 1fr); height:
 .grip path { stroke: #57606c; stroke-width: 1.2; }
 .grip.on circle { fill: var(--mark); stroke: none; }
 .grip.on path { stroke: #fff; }
-.tag { position: absolute; top: 0; left: 0; z-index: 4; padding: 4px 9px; border-radius: 8px; background: #1d1d1fe6; color: #fff; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.tag { position: absolute; top: 0; left: 0; z-index: 9; padding: 4px 9px; border-radius: 8px; background: #1d1d1fe6; color: #fff; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 #plan[data-over] .plandl-drawing { cursor: grab !important; }
 #plan[data-over="ew-resize"] .plandl-drawing { cursor: ew-resize !important; }
 #plan[data-over="ns-resize"] .plandl-drawing { cursor: ns-resize !important; }
 #plan[data-over="move"] .plandl-drawing { cursor: move !important; }
 #plan[data-holding][data-over="grab"], #plan[data-holding][data-over="grab"] * { cursor: grabbing !important; }
 
-/* ---- Before the first word */
+/* ---- The microphone, and the words over the picture */
 
-:is(.hello, .starts) { display: none; }
-[data-stage="home"] #lines { display: none; }
-[data-stage="home"] .hello { display: block; padding: 26px 6px 18px; }
-.hello h2 { margin: 0 0 8px; font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
-.hello p { margin: 0; color: var(--ink-2); text-wrap: pretty; }
-[data-stage="home"] .starts { display: block; flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 14px; }
-[data-stage="home"] .composer { order: 1; }
-.ideas { margin: 0; padding: 0; list-style: none; }
-.ideas button { display: block; width: 100%; padding: 8px 10px; border-radius: 9px; color: var(--ink-2); text-align: left; }
-.ideas button:hover { background: var(--hover); color: var(--ink); }
-.recent { margin-top: 22px; padding: 0 6px 4px; }
-.recent h3 { margin: 0 0 8px; padding-left: 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
-.recent ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
-.recent button { display: block; width: 100%; padding: 5px 5px 7px; border-radius: 11px; background: var(--field); box-shadow: var(--lift); text-align: left; }
-.recent button:hover { background: color-mix(in srgb, var(--field) 92%, var(--ink)); }
-.recent img { display: block; width: 100%; height: 84px; padding: 5px; object-fit: contain; border-radius: 7px; background: #fff; }
-.recent span { display: block; padding: 6px 5px 0; font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* It lets presses through to the picture, but for its buttons. */
+.voice { position: absolute; inset: auto 0 calc(var(--foot) + 12px); z-index: 6; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.voice button { pointer-events: auto; }
 
-/* ---- The conversation */
+.captions { display: flex; flex-direction: column; align-items: center; width: 100%; color: #fff; }
+/* Each opens and closes in height, so that what stands above it glides and does not jump. */
+.caption { display: grid; grid-template-rows: 0fr; max-width: min(700px, calc(100% - 28px)); opacity: 0; transition: grid-template-rows 0.22s var(--ease), opacity 0.22s; }
+.caption[data-on] { grid-template-rows: 1fr; opacity: 1; }
+.caption > div { overflow: hidden; }
+.caption p { display: flex; gap: 9px; width: fit-content; margin: 0 auto 8px; border-radius: 13px; background: var(--caption); overflow-wrap: anywhere; }
+/* Of a long sentence, its last two lines. */
+.said p { padding: 9px 17px 10px; font-size: 20px; line-height: 1.32; font-weight: 500; letter-spacing: -0.008em; }
+.said span { display: flex; flex-direction: column; justify-content: flex-end; max-height: 2lh; overflow: hidden; }
+.told p { padding: 7px 14px 8px 12px; font-size: 14.5px; line-height: 1.4; }
+.told span { max-height: 3lh; overflow: hidden; }
+.told svg { flex: none; width: 15px; height: 15px; margin-top: 2.5px; color: #7cc0ff; stroke-width: 2; }
+.told path { display: none; }
+.told[data-kind="done"] .done, .told[data-kind="failed"] .failed, .told[data-kind="voice"] .voice { display: block; }
+.told[data-kind="failed"] svg { color: #ffaaa2; }
 
-#lines { flex: 1; min-height: 0; margin: 0; padding: 8px 4px 18px; overflow-y: auto; overscroll-behavior: contain; list-style: none; display: flex; flex-direction: column; gap: 10px; mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 18px), transparent); }
-#lines > :first-child { margin-top: auto; }
-#lines li { overflow-wrap: anywhere; animation: come 0.24s var(--ease) both; }
-@keyframes come { from { opacity: 0; transform: translateY(5px); } }
-#lines .person { align-self: flex-end; max-width: 92%; padding: 8px 13px; border-radius: 16px 16px 5px 16px; background: var(--bubble); }
-#lines .voice { padding: 0 4px; }
-#lines :is(.deed, .failed) { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; padding: 0 4px; color: var(--ink-3); font-size: 13px; }
-#lines :is(.deed, .failed) + :is(.deed, .failed) { margin-top: -6px; }
-#lines svg { width: 14px; height: 14px; margin-top: 3px; color: var(--sky); stroke-width: 2; }
-#lines .failed, #lines .failed svg { color: var(--bad); }
+.problem-note { display: flex; align-items: flex-start; gap: 9px; max-width: min(560px, calc(100% - 28px)); margin-bottom: 10px; padding: 9px 7px 9px 13px; border-radius: 13px; background: light-dark(#fff1ef, #46201d); color: light-dark(#8c1d18, #ffd9d5); box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 45%, transparent), 0 6px 20px rgb(0 0 0 / 0.14); font-size: 14px; line-height: 1.4; user-select: text; -webkit-user-select: text; pointer-events: auto; }
+.problem-note > svg { flex: none; width: 16px; height: 16px; margin-top: 2px; stroke-width: 2; }
+.problem-note button, .selected button { display: grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border-radius: 7px; }
+:is(.problem-note, .selected) button:hover { background: var(--hover); }
+:is(.problem-note, .selected) button svg { width: 14px; height: 14px; }
 
-/* ---- The composer */
-
-.composer { flex: none; border-radius: 20px; background: var(--field); box-shadow: var(--lift); transition: box-shadow 0.2s; }
-.composer:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--sky) 45%, transparent), 0 8px 24px rgb(0 0 0 / 0.08); }
-[data-voice="listening"] .composer { box-shadow: 0 0 0 1.5px var(--sky), 0 8px 28px color-mix(in srgb, var(--sky) 18%, transparent); }
-#type { margin: 0; }
-.selected { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: calc(100% - 20px); margin: 10px 10px 0; padding: 0 3px 0 8px; height: 26px; border-radius: 8px; background: var(--sky-wash); color: var(--sky); font-size: 12.5px; font-weight: 500; }
+.selected { display: flex; align-items: center; gap: 7px; max-width: min(420px, calc(100% - 28px)); height: 32px; margin-bottom: 10px; padding: 0 5px 0 10px; border-radius: 10px; background: var(--glass); color: var(--sky); box-shadow: var(--lift); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); font-size: 13px; font-weight: 500; }
 .selected > svg { flex: none; width: 14px; height: 14px; }
 .selected span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.selected button { display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0; border-radius: 6px; }
-.selected button:hover { background: var(--hover); }
-.selected button svg { width: 14px; height: 14px; }
-#text { display: block; width: 100%; max-height: 132px; padding: 14px 16px 4px; border: 0; outline: 0; resize: none; background: none; line-height: 1.45; field-sizing: content; }
-#text::placeholder { color: var(--ink-3); }
-.controls { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }
 
-.mic { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 14px 0 10px; border-radius: 99px; background: var(--sky); color: var(--on-sky); font-size: 13px; font-weight: 600; }
-.mic svg { width: 18px; height: 18px; }
-.mic rect { fill: currentColor; stroke: none; }
+.controls { position: relative; }
+.mic { position: relative; display: flex; align-items: center; justify-content: center; gap: 9px; min-width: 124px; height: var(--mic); padding: 0 24px 0 19px; border-radius: 99px; background: var(--sky); color: var(--on-sky); font-size: 16px; font-weight: 600; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.28), 0 2px 6px rgb(0 0 0 / 0.2), 0 10px 28px rgb(0 0 0 / 0.2); transition: background 0.2s, color 0.2s, box-shadow 0.2s; }
+.mic svg { width: 24px; height: 24px; }
+.mic .microphone rect { fill: currentColor; stroke: none; }
 .mic .slash { display: none; }
+.mic .end { display: none; fill: currentColor; stroke: none; }
 .mic:hover { filter: brightness(1.07); }
 .mic:active { transform: scale(0.97); }
-[data-voice="listening"] .mic { background: var(--sky-wash); color: var(--sky); }
-[data-voice="muted"] .mic { background: var(--bubble); color: var(--ink-2); }
-[data-voice="muted"] .mic .slash { display: block; }
-[data-voice="connecting"] .mic { opacity: 0.6; }
-.wave { flex: none; width: 58px; height: 24px; color: var(--sky); display: none; }
+.wave { flex: none; width: 46px; height: 28px; display: none; }
+/* Listening: the wave in the microphone's place, in a ring of its colour. */
+[data-voice="listening"] .mic { background: var(--field); color: var(--sky); box-shadow: 0 0 0 2.5px var(--sky), 0 0 0 7px color-mix(in srgb, var(--sky) 28%, transparent), 0 10px 28px rgb(0 0 0 / 0.2); }
+[data-voice="listening"] .mic svg { display: none; }
 [data-voice="listening"] .wave { display: block; }
-.status { flex: 1; color: var(--ink-3); font-size: 12.5px; line-height: 1.35; }
-.status.problem { color: var(--bad); }
-[data-building="true"] .status { background: linear-gradient(90deg, var(--ink-3) 35%, var(--sky) 50%, var(--ink-3) 65%) 0 0 / 250% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: sweep 1.5s linear infinite; }
-@keyframes sweep { from { background-position: 100% 0; } to { background-position: -25% 0; } }
-.send { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: var(--ink); color: var(--field); }
-.send svg { width: 18px; height: 18px; stroke-width: 2; }
-#stop { width: 34px; height: 34px; border-radius: 50%; background: var(--bubble); }
+[data-voice="muted"] .mic { background: var(--field); color: var(--bad); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--bad) 60%, transparent), 0 10px 28px rgb(0 0 0 / 0.2); }
+[data-voice="muted"] .mic .slash { display: block; stroke-width: 2; }
+[data-voice="connecting"] .mic { background: var(--field); color: var(--sky); }
+[data-voice="connecting"] .mic svg { animation: breathe 1.1s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity: 0.25; } }
+[data-voice="demo"] .mic { background: var(--field); color: var(--ink); }
+[data-voice="demo"] .mic .microphone { display: none; }
+[data-voice="demo"] .mic .end { display: block; }
+[data-trouble]:is([data-voice="off"], [data-voice="asleep"]) .mic { background: var(--bad); color: light-dark(#fff, #2c0b08); }
+
+/* Working: a ring turns on the button that stops it. */
+.stop { position: absolute; top: 6px; left: calc(100% + 16px); display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 17px 0 11px; border-radius: 99px; background: var(--glass); color: var(--ink); font-size: 14px; font-weight: 600; box-shadow: var(--lift); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.stop:hover { background: var(--field); }
+.stop:active { transform: scale(0.97); }
+.turning { position: relative; width: 24px; height: 24px; }
+.turning::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2.5px solid color-mix(in srgb, var(--sky) 25%, transparent); border-top-color: var(--sky); animation: turn 0.9s linear infinite; }
+.turning::after { content: ""; position: absolute; inset: 8px; border-radius: 2px; background: currentColor; }
+@keyframes turn { to { transform: rotate(1turn); } }
+[data-voice="demo"] .stop { display: none; }
+
+/* ---- Before the first word: beside the empty plot, on the drawing's own white, in the dark too */
+
+.home { display: none; position: absolute; top: calc(var(--bar) + 6px); bottom: calc(var(--foot) + 58px); z-index: 5; width: min(300px, calc(50vw - 262px)); color: #1d1d1f; pointer-events: none; transition: opacity 0.16s; }
+[data-stage="home"] main:not([data-dragging]):has(.plandl-controls[data-mode="2d"]) .home { display: flex; flex-direction: column; justify-content: safe center; overflow-y: auto; }
+.home button { pointer-events: auto; }
+.hello { left: 30px; }
+.hello h2 { margin: 0 0 10px; font-size: 27px; line-height: 1.14; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+.hello p { margin: 0; color: #4b4c50; text-wrap: pretty; }
+.home h3 { margin: 20px 0 6px; font-size: 12px; font-weight: 600; color: #6a6b70; }
+.ideas { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.4; }
+.ideas li { padding: 4px 0; text-wrap: pretty; }
+.watch { display: flex; align-items: center; gap: 7px; align-self: flex-start; height: 34px; margin: 18px 0 14px; padding: 0 14px 0 10px; border-radius: 10px; background: #0b6fcb17; color: #0b6fcb; font-size: 13.5px; font-weight: 600; }
+.watch:hover { background: #0b6fcb26; }
+.watch svg { width: 18px; height: 18px; }
+.hello .small { font-size: 12.5px; color: #6a6b70; }
+.recent { right: 30px; }
+.recent h3 { margin: 0 0 8px; }
+.recent ul { display: grid; gap: 8px; margin: 0; padding: 1px; list-style: none; }
+.recent button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px #0000001a; color: inherit; text-align: left; }
+.recent button:hover { background: #f3f5f8; }
+.recent img { flex: none; width: 76px; height: 62px; padding: 3px; object-fit: contain; }
+.recent span { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home :is(button):focus-visible { outline-color: #0b6fcb; }
 
 /* ---- The key */
 
 dialog { width: min(500px, calc(100vw - 48px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 24px; border: 0; border-radius: 18px; background: var(--sheet); color: inherit; box-shadow: 0 0 0 0.5px var(--line), 0 24px 80px rgb(0 0 0 / 0.3); }
+@keyframes come { from { opacity: 0; transform: translateY(5px); } }
 dialog[open] { animation: come 0.22s var(--ease); }
 dialog::backdrop { background: rgb(0 0 0 / 0.28); }
 dialog h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.012em; }
@@ -213,9 +245,23 @@ dialog .small { font-size: 12.5px; color: var(--ink-3); }
 .dialog-actions .quiet { height: 34px; }
 .primary { height: 34px; padding: 0 16px; border-radius: 9px; background: var(--sky); color: var(--on-sky); font-weight: 600; font-size: 13px; }
 .primary:hover { filter: brightness(1.07); }
-.spread { flex: 1; }
 
-@media (max-width: 1040px) { :root { --talk: 316px; } }
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; } [data-building="true"] .status { color: var(--ink-3); background: none; } }
-@media (prefers-reduced-transparency: reduce) { :root { --side: light-dark(#f4f4f5, #1e1e20); } }
-@media (prefers-contrast: more) { :root { --ink-3: var(--ink-2); --line: light-dark(rgb(0 0 0 / 0.45), rgb(255 255 255 / 0.5)); } }
+/* A small window has room for the greeting only. */
+@media (max-width: 1080px), (max-height: 700px) { .hello :is(h3, .ideas) { display: none; } .hello .watch { margin-top: 14px; } .said p { font-size: 17px; } .caption { max-width: min(580px, calc(100% - 28px)); } }
+@media (max-width: 1000px) { .hello { left: 20px; } .recent { right: 20px; } .home { width: min(230px, calc(50vw - 200px)); } .hello h2 { font-size: 22px; } .recent img { width: 54px; height: 46px; } }
+/* One about as tall as it is wide has none beside the plot: the greeting is over it, and the plot goes lower. */
+@media (max-aspect-ratio: 7/5) {
+  .home { width: auto; left: 30px; right: 30px; bottom: auto; }
+  .hello :is(h3, .ideas, .small) { display: none; }
+  .hello .watch { position: absolute; right: 0; top: 0; margin: 0; }
+  .hello p { max-width: 560px; }
+  .recent { top: calc(var(--bar) + 100px); }
+  .recent h3 { display: none; }
+  .recent ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .recent li:nth-child(n + 4) { display: none; }
+  [data-stage="home"] #plan .plandl-drawing { padding-top: calc(var(--bar) + 100px); }
+  [data-stage="home"] main:has(#recent:not([hidden])) #plan .plandl-drawing { padding-top: calc(var(--bar) + 184px); }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; } }
+@media (prefers-reduced-transparency: reduce) { :root { --glass: var(--field); --caption: rgb(17 19 23); } }
+@media (prefers-contrast: more) { :root { --ink-3: var(--ink-2); --line: light-dark(rgb(0 0 0 / 0.45), rgb(255 255 255 / 0.5)); --caption: #000; } }

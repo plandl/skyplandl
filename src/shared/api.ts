@@ -33,7 +33,7 @@ export interface FileResult {
   problem?: string;
 }
 
-export type MenuCommand = "new" | "open" | "save" | "save-as" | "undo" | "redo" | "mute" | "stop" | "key" | "demo" | "talk";
+export type MenuCommand = "new" | "open" | "save" | "save-as" | "undo" | "redo" | "mute" | "stop" | "key" | "demo";
 
 /** A model that may change the plan, from the table in src-tauri/src/models.rs. */
 export interface Choice {
@@ -72,6 +72,8 @@ export interface SkyApi {
     choose(key: string): Promise<Choices>;
   };
   live: {
+    /** The person has let the app use the microphone before. */
+    allowed(): boolean;
     /** Asks for the microphone, then connects. Rejects with a message fit to show. */
     start(): Promise<void>;
     audio(pcm: ArrayBuffer): void;

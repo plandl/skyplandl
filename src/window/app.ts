@@ -1,4 +1,4 @@
-// The app's window: the conversation at the side, the plan beside it. It joins the engine (src/engine) to
+// The app's window: the plan, and over it the microphone and the words being said. It joins the engine (src/engine) to
 // the voice (src/voice), the viewer and the app (tauri.ts).
 
 import { resolveSource } from "@plandl/core";
@@ -17,6 +17,7 @@ import type { Houses } from "../engine/houses.ts";
 import { Latency } from "../engine/latency.ts";
 import { Places } from "../engine/places.ts";
 import { PlanStore } from "../engine/plan.ts";
+import { heldAt, marksOf } from "../engine/select.ts";
 import { Transcript } from "../engine/transcript.ts";
 import { VoiceLink } from "../engine/voice-link.ts";
 import type { Choices, FileResult, MenuCommand } from "../shared/api.ts";
@@ -24,10 +25,9 @@ import type { ModelClient } from "../shared/model.ts";
 import { VOICE_DOLLARS_PER_MINUTE } from "../shared/providers.ts";
 import { VoiceSession } from "../voice/session.ts";
 import type { VoiceState } from "../voice/session.ts";
+import { Captions } from "./captions.ts";
 import { DrawingMotion } from "./drawing-motion.ts";
 import { Editor } from "./editor.ts";
-import { Lines } from "./lines.ts";
-import type { Line } from "./lines.ts";
 import { RemoteModel } from "./model.ts";
 import { model as model3d, Wish } from "./motion.ts";
 import { sky } from "./tauri.ts";
@@ -35,7 +35,6 @@ import { Wave } from "./wave.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const page = document.documentElement;
-const text = $<HTMLTextAreaElement>("text");
 
 // ---- The engine
 
@@ -48,7 +47,7 @@ let demo: AbortController | undefined;
 const model: ModelClient = { ask: (request, onEvent, signal) => (demo ? simulated : remote).ask(request, onEvent, signal) };
 
 store.begin();
-const viewer = mountViewer($("plan"), { source: store.text, storage: "memory", three: async () => ({ PlanViewer3D: (await import("./model-motion.ts")).MovingViewer }), controls: { rotate: false }, alt: "The floor plan" });
+const viewer = mountViewer($("plan"), { source: store.text, storage: "memory", three: async () => ({ PlanViewer3D: (await import("./model-motion.ts")).MovingViewer }), controls: { rotate: false }, fullscreen: false, alt: "The floor plan" });
 const director = new Director(viewer, {
   onRoom: (name) => {
     const size = sizeOf(store.plan, name);
@@ -68,28 +67,37 @@ const editor: Editor = new Editor($("plan"), {
   viewer,
   moved: (what, step) => {
     builder.moved(what, step);
-    deeds.push({ at: performance.now(), text: `You ${what}`, failed: false });
-    showLines();
+    const at = performance.now();
+    deeds.push({ at, text: `You ${what}`, failed: false });
+    captions.report([what], [], at);
+    showCaptions();
   },
   selected: (name) => {
     $("selected").hidden = name === undefined;
     $("selected-name").textContent = name ? sentence(name.replace(/^the /, "")) : "";
-    text.placeholder = name ? "Say what to do with it" : "Describe a room, or a change";
-  }
+  },
+  pointOut: (held) => {
+    model3d.marks = held && ((scene) => (store.plan ? marksOf(held, scene, store.plan, store.json) : []));
+    model3d.mark();
+  },
+  held: makeRoom
 });
+model3d.clicked = (hit) => editor.select(store.plan && heldAt(hit, store.plan, store.json));
 
 const costs = { voice: 0, builder: 0 };
 let path: string | undefined;
 let problem: string | undefined;
+/** The problem is the voice's own: the button offers to try again. */
+let voiceFailed = false;
 /** Ready-made houses, where there is a file of them. */
 let houses: Houses | undefined;
 /** The model's last calls, for a look at what it does. They stay in the window's memory. */
 const calls: { at: number; name: string; args: string; result: string }[] = [];
-/** What was done, shown among what was said. */
+/** What was done, for the tests: on the screen it is told once, in the captions. */
 const deeds: { at: number; text: string; failed: boolean }[] = [];
 
 const wave = new Wave($("wave") as unknown as HTMLCanvasElement);
-const lines = new Lines($("lines"));
+const captions = new Captions();
 
 const voice = new VoiceSession(sky.live, {
   onState: (state) => {
@@ -101,7 +109,7 @@ const voice = new VoiceSession(sky.live, {
   onWords: (speaker, words) => transcript.add(speaker, words, performance.now()),
   onSpeaking: (speaker, speaks) => link[speaker](speaks),
   onCost: (dollars) => { costs.voice = dollars; showCost(); },
-  onProblem: trouble
+  onProblem: (message) => { voiceFailed = true; trouble(message); }
 });
 
 const link = new VoiceLink((line) => voice.aloud(line), () => builder.settled);
@@ -134,7 +142,7 @@ store.onChange((cause) => {
   shown = plan;
   const show = (): void => {
     if (plan) void director.update(source, plan);
-    editor.changed();
+    editor.changed(cause);
   };
   // What a person moves follows the hand.
   model3d.moves = (cause === "model" || cause === "history") && wish.moves && !editor.dragging;
@@ -147,9 +155,23 @@ store.onChange((cause) => {
 
 const begin = store.beginStep.bind(store);
 store.beginStep = (words, goOn) => { latency.begin(words); return begin(words, goOn); };
+let heard: object | undefined;
 transcript.onChange((speaker) => {
-  if (speaker === "person") latency.word(performance.now());
-  showLines();
+  const now = performance.now();
+  const line = transcript.lines.findLast((one) => one.speaker === speaker)!;
+  if (speaker === "person") {
+    latency.word(now);
+    captions.person(line, line.text, now);
+    // New words are a new try: what went wrong before was read.
+    if (line !== heard && problem !== undefined) solved();
+    heard = line;
+  } else {
+    captions.voice(line.text, now);
+    // Whoever has the voice hears it.
+    if (voice.state !== "listening") announce(line.text.trim());
+  }
+  showCaptions();
+  showStage();
 });
 
 function report(step: StepReport): void {
@@ -157,12 +179,15 @@ function report(step: StepReport): void {
   const at = performance.now();
   for (const done of step.done) deeds.push({ at, text: done, failed: false });
   for (const failed of step.failed) deeds.push({ at, text: failed, failed: true });
+  // What the note about a problem says is not said twice.
+  captions.report(step.done, step.failed.filter((one) => one !== problem), at);
+  if (voice.state !== "listening") announce([...step.failed, ...step.done].join(". "));
   if (voice.on) link.report(step);
   else if (!demo) {
     // Without a voice the app answers in writing.
     for (const say of step.say) transcript.reply(say, at);
   }
-  showLines();
+  showCaptions();
 }
 
 // ---- Files
@@ -191,7 +216,7 @@ function opened({ path: from, text: source, problem: wrong }: FileResult): strin
   if (!source || !from) return "no file was opened";
   const result = store.open(source);
   if (!result.ok) return trouble(`This plan cannot be opened: ${result.message}`);
-  problem = undefined;
+  solved();
   path = from;
   void viewer.apply({ mode: "2d" });
   showDocument();
@@ -218,12 +243,14 @@ async function startAgain(): Promise<string> {
 
 function clear(): void {
   void director.reset();
+  editor.cancel();
   store.begin();
   transcript.clear();
   deeds.length = 0;
+  captions.clear();
   path = undefined;
-  problem = undefined;
-  showLines();
+  solved();
+  showCaptions();
   showDocument();
   showState();
   void showRecent();
@@ -239,9 +266,15 @@ function trouble(message: string): string {
   return message;
 }
 
+function solved(): void {
+  problem = undefined;
+  voiceFailed = false;
+  showState();
+}
+
 // ---- What is shown
 
-/** Before anything is said or drawn, the side has something to begin with. */
+/** Before anything is said or drawn, there is something to begin with beside the empty plot. */
 function showStage(): void {
   page.dataset.stage = demo || path !== undefined || store.canUndo || transcript.lines.length > 0 ? "plan" : "home";
 }
@@ -258,31 +291,45 @@ function showDocument(): void {
   showStage();
 }
 
-const STATES: Record<VoiceState, string> = {
-  off: "",
-  connecting: "Connecting. You can start talking",
-  listening: "",
-  muted: "Nothing is heard",
-  asleep: "Asleep after a silence"
-};
-const WORD: Record<VoiceState, string> = { off: "Talk", connecting: "Connecting", listening: "Mute", muted: "Unmute", asleep: "Talk again" };
+/** On the button, at a glance; what a press does is in its name for screen readers and its tip. */
+const WORD: Record<VoiceState, string> = { off: "Talk", connecting: "Connecting", listening: "Listening", muted: "Muted", asleep: "Talk again" };
+const PRESS: Record<VoiceState, string> = { off: "Start listening", connecting: "Connecting: you can start talking", listening: "Mute the microphone", muted: "Listen again", asleep: "Listen again" };
+/** Told to screen readers as it changes, and in the captions where the button's word is not enough. */
+const STATES: Record<VoiceState, string> = { off: "The microphone is off", connecting: "", listening: "Listening", muted: "Muted. Nothing is heard", asleep: "Asleep after a silence. Nothing is heard" };
 
+let was: VoiceState | "demo" = "off";
 function showState(): void {
   const { state } = voice;
-  const busy = builder?.busy ?? false;
   page.dataset.voice = demo ? "demo" : state;
-  page.dataset.building = String(busy && !problem);
-  $("mic-word").textContent = demo ? "Stop the demo" : WORD[state];
-  const status = $("status");
-  status.classList.toggle("problem", problem !== undefined);
-  status.textContent = problem ?? (busy ? "Drawing" : demo ? "Playing a script" : state === "listening" && transcript.lines.length === 0 ? "Listening" : STATES[state]);
-  showButtons();
+  page.toggleAttribute("data-trouble", voiceFailed);
+  const word = demo ? "Stop the demo" : voiceFailed && (state === "off" || state === "asleep") ? "Try again" : WORD[state];
+  $("mic-word").textContent = word;
+  $("mic").title = demo ? "Stop the demo" : `${PRESS[state]} (Space)`;
+  $("mic").setAttribute("aria-label", demo ? word : `${word}. ${PRESS[state]}`);
+  $("problem").hidden = problem === undefined;
+  if ($("problem-text").textContent !== (problem ?? "")) $("problem-text").textContent = problem ?? "";
+  if ((demo ? "demo" : state) !== was) {
+    captions.hint = undefined;
+    was = demo ? "demo" : state;
+    if (demo) announce("Playing the demo");
+    else if (state === "connecting") {
+      const say = sky.live.allowed() ? "Connecting. You can start talking" : "Allow the microphone if your computer asks";
+      captions.hint = say;
+      announce(say);
+    } else if (!voiceFailed) announce(STATES[state]);
+    if (!demo && state === "asleep") captions.voice(STATES.asleep, performance.now());
+  }
+  showStop();
+  showCaptions();
 }
 
-function showButtons(): void {
-  const writes = text.value.trim() !== "";
-  $("stop").hidden = writes || !((builder?.busy ?? false) || director.walking);
-  $("send").hidden = !writes;
+function showStop(): void {
+  $("stop").hidden = !((builder?.busy ?? false) || director.touring);
+}
+
+/** For screen readers, which do not read the captions: a sentence, once it is whole. */
+function announce(words: string): void {
+  if (words !== "") $("status").textContent = words;
 }
 
 function showCost(): void {
@@ -292,33 +339,40 @@ function showCost(): void {
 
 const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
-let drawing = false;
-function showLines(): void {
-  if (drawing) return;
-  drawing = true;
-  requestAnimationFrame(() => {
-    drawing = false;
-    const all: Line[] = [
-      ...transcript.lines.slice(-80).map((line) => ({ key: line, at: line.began, kind: line.speaker, text: line.text.trim() })),
-      ...deeds.slice(-80).map((deed): Line => ({ key: deed, at: deed.at, kind: deed.failed ? "failed" : "deed", text: sentence(deed.text) }))
-    ];
-    lines.show(all.sort((a, b) => a.at - b.at));
-    showStage();
-  });
+function showCaptions(): void {
+  // The words stay until the plan has them.
+  const { said, told } = captions.now(performance.now(), (builder?.busy ?? false) || transcript.pending.words > 0);
+  caption("said", said);
+  caption("told", told?.text);
+  if (told) $("told").dataset.kind = told.kind;
 }
 
-const IDEAS = ["A plot 18 by 25 metres, with a road in front", "A small cabin for two, with a porch", "A living room, five by four metres, with a big window"];
+/** Words that go keep their text while they fade. */
+function caption(id: string, words: string | undefined): void {
+  const box = $(id);
+  box.toggleAttribute("data-on", words !== undefined);
+  if (words === undefined) return;
+  const line = box.querySelector("p > span")!;
+  // Its last lines are seen, whose end is at the foot of a box inside.
+  if (line.textContent !== words) line.replaceChildren(Object.assign(document.createElement("span"), { textContent: words }));
+}
+
+/** What lies over the picture steps aside where the thing being dragged comes under it. */
+function makeRoom(held: DOMRect | undefined): void {
+  page.querySelector("main")!.toggleAttribute("data-dragging", held !== undefined);
+  for (const over of document.querySelectorAll<HTMLElement>(".glass, .captions, .selected, .problem-note, .controls, .plandl-view-caption, .plandl-zoom, .plandl-north")) {
+    const box = over.getBoundingClientRect();
+    over.toggleAttribute("data-aside", held !== undefined && box.width > 0 && held.left < box.right + CLEAR && held.right > box.left - CLEAR && held.top < box.bottom + CLEAR && held.bottom > box.top - CLEAR);
+  }
+}
+const CLEAR = 14;
+
+const IDEAS = ["A living room, five by four metres, with a big window.", "A small cabin for two, with a porch.", "Something with three bedrooms and a sauna, for a narrow plot."];
 
 function showIdeas(): void {
-  const button = (words: string, act: () => void): HTMLLIElement => {
-    const item = document.createElement("li");
-    const one = document.createElement("button");
-    one.textContent = words;
-    one.addEventListener("click", act);
-    item.append(one);
-    return item;
-  };
-  $("ideas").replaceChildren(...IDEAS.map((idea) => button(idea, () => void send(idea))), button("Watch a demo", () => void startDemo()));
+  $("ideas").replaceChildren(...IDEAS.map((idea) => Object.assign(document.createElement("li"), { textContent: `“${idea}”` })));
+  // Whoever has talked has a key.
+  $("needs").hidden = sky.live.allowed();
 }
 
 /** The latest plans, each with its drawing. */
@@ -347,7 +401,7 @@ async function showRecent(): Promise<void> {
     item.append(button);
     return [item];
   });
-  $("plans").replaceChildren(...items.slice(0, 6));
+  $("plans").replaceChildren(...items.slice(0, 5));
   $("recent").hidden = items.length === 0;
 }
 
@@ -366,26 +420,20 @@ async function hasKey(): Promise<boolean> {
   try {
     if ((await sky.key.state()).stored) return true;
     await askKey();
+    talkNext = true;
   } catch (error) {
     trouble(String(error));
   }
   return false;
 }
 
+/** The key was asked for because the person wanted to talk: once it is there, they do. */
+let talkNext = false;
+
 async function talk(): Promise<void> {
-  problem = undefined;
+  solved();
   if (demo) return stopDemo();
   if (voice.on || (await hasKey())) voice.toggle();
-}
-
-async function send(words: string): Promise<void> {
-  const said = words.trim();
-  if (said === "" || demo) return;
-  problem = undefined;
-  if (!(await hasKey())) return;
-  if (text.value.trim() === said) text.value = "";
-  transcript.type(said, performance.now());
-  showState();
 }
 
 function stop(): void {
@@ -420,6 +468,8 @@ function stopDemo(): void {
   demo?.abort();
   stop();
 }
+
+const stopAll = (): void => (demo ? stopDemo() : stop());
 
 const keyDialog = $<HTMLDialogElement>("key");
 const keyText = $<HTMLInputElement>("key-text");
@@ -493,13 +543,6 @@ function showModels({ chosen, models, problem: wrong }: Choices): void {
   $("model-problem").textContent = wrong ?? "";
 }
 
-const fold = (): void => {
-  const folded = page.toggleAttribute("data-folded");
-  const button = $("fold");
-  button.title = `${folded ? "Show" : "Hide"} the conversation (⌘\\)`;
-  button.setAttribute("aria-label", folded ? "Show the conversation" : "Hide the conversation");
-};
-
 const PRESSED: Record<string, () => void> = {
   mic: () => void talk(),
   open: () => void open(),
@@ -507,10 +550,10 @@ const PRESSED: Record<string, () => void> = {
   new: () => void startAgain(),
   undo: () => undo(true),
   redo: () => undo(false),
-  stop,
-  fold,
+  stop: stopAll,
+  demo: () => void startDemo(),
   unselect: () => void editor.cancel(),
-  send: () => void send(text.value),
+  "problem-close": solved,
   "key-cancel": () => keyDialog.close(),
   "key-forget": () => void sky.key.forget().then(() => keyDialog.close(), (error: unknown) => { $("key-problem").textContent = String(error); })
 };
@@ -524,24 +567,36 @@ keyDialog.addEventListener("submit", (event) => {
   sky.key.set(key).then(
     ({ stored, problem: wrong }) => {
       $("key-problem").textContent = wrong ?? "";
-      if (stored && !wrong) keyDialog.close();
+      if (!stored || wrong) return;
+      const talks = talkNext;
+      keyDialog.close();
+      if (talks) void talk();
     },
     (error: unknown) => { $("key-problem").textContent = String(error); }
   );
 });
 keyText.addEventListener("input", showKeyButtons);
-$("type").addEventListener("submit", (event) => event.preventDefault());
-text.addEventListener("input", showButtons);
-text.addEventListener("keydown", (event) => {
-  // Return while a word is being composed, as in Japanese, ends the word.
-  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-  event.preventDefault();
-  void send(text.value);
-});
-$("composer").addEventListener("click", ({ target }) => { if (!(target as Element).closest("button")) text.focus(); });
+keyDialog.addEventListener("close", () => { talkNext = false; });
+// Esc lets go of what is selected before the walk hears of it, which it would end.
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && event.target instanceof HTMLCanvasElement && editor.cancel()) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, { capture: true });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !document.querySelector("dialog[open]") && !editor.cancel()) stop();
+  if (document.querySelector("dialog[open]")) return;
+  if (event.key === "Escape" && !editor.cancel()) stopAll();
+  // Space is the microphone's, but where it presses something else.
+  if (event.key === " " && !event.repeat && !(event.target as Element).closest("button, input, select, summary, a, [role='slider']")) {
+    event.preventDefault();
+    void talk();
+  }
 });
+
+// The viewer's controls are in one row or two, with the Sun strip or without.
+const foot = document.querySelector(".plandl-view-caption")!;
+new ResizeObserver(() => page.style.setProperty("--foot", `${foot.clientHeight + 14}px`)).observe(foot);
 
 const COMMANDS: Record<MenuCommand, () => void> = {
   new: () => void startAgain(),
@@ -549,19 +604,19 @@ const COMMANDS: Record<MenuCommand, () => void> = {
   save: () => void save(false),
   "save-as": () => void save(true),
   undo: () => {
-    if (document.activeElement === text && text.value !== "") document.execCommand("undo");
+    if (keyDialog.open) document.execCommand("undo");
     else undo(true);
   },
   redo: () => undo(false),
   mute: () => void talk(),
-  stop,
+  stop: stopAll,
   key: () => void askKey().catch((error: unknown) => trouble(String(error))),
-  demo: () => void startDemo(),
-  talk: fold
+  demo: () => void startDemo()
 };
 sky.onMenu((command) => COMMANDS[command]?.());
 sky.onOpenFile((file) => void mayLose().then((may) => { if (may) opened(file); }));
-setInterval(showButtons, 500);
+// Words go by the clock, and a walk ends by itself.
+setInterval(() => { showStop(); showCaptions(); }, 200);
 
 page.dataset.platform = sky.platform;
 showIdeas();
@@ -570,6 +625,5 @@ showState();
 void showRecent();
 void loadHouses().then(() => { page.dataset.houses = String(houses?.plans.length ?? 0); });
 // For the tests of the running app and for measuring: nothing in the app reads it.
-Object.assign(window, { skyplandl: { rooms: () => roomsOf(store.plan).map(({ name }) => name), editor, motion, model3d, wish, calls, store, transcript, latency, viewer, director, builder, voice, deeds, settings: () => void askKey() } });
+Object.assign(window, { skyplandl: { sky, rooms: () => roomsOf(store.plan).map(({ name }) => name), editor, motion, model3d, wish, calls, store, transcript, latency, viewer, director, builder, voice, deeds, captions, settings: () => void askKey(), hear: (words: string) => transcript.enter(words, performance.now()) } });
 if (sky.demo) void startDemo(sky.demoSpeed).then(() => { page.dataset.demo = "ended"; });
-else text.focus();

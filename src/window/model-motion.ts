@@ -1,15 +1,18 @@
-// The 3D model in motion. The viewer shows the changed model whole, as it always does; then, for less than a second, the
+// The 3D model as this app shows it: its changes in motion, and what is selected in it (model-marks.ts).
+//
+// The viewer shows the changed model whole, as it always does; then, for less than a second, the
 // corners of what changed are drawn where they are on their way. At the end, or at anything else that is done with the
 // model, they are put back bit for bit as the viewer had them, so what is left is the viewer's own.
 //
-// It is the viewer of @plandl/3d with its show() added to. The one thing used here that the viewer does not offer is its
-// three.js scene: when it cannot be had, the model is shown without motion.
+// It is the viewer of @plandl/3d with its show() added to. What is used here that the viewer does not offer is its
+// three.js scene, its camera and its doors: when they cannot be had, the model is shown without motion or marks.
 
 import type { Scene3D } from "@plandl/3d";
 import { PlanViewer3D } from "@plandl/3d/viewer";
 import type { ViewOptions } from "@plandl/3d/viewer";
 import { BufferAttribute, BufferGeometry, Group, Mesh, Scene } from "three";
 import type { Object3D } from "three";
+import { ModelMarks } from "./model-marks.ts";
 import { model as shared } from "./motion.ts";
 import { arrivals, blocksOf, compare, departure, Finder, glide, holds, over, pose, put, runsOf, seen, Triangles } from "./solids.ts";
 import type { Block, Motion, Run } from "./solids.ts";
@@ -48,11 +51,19 @@ export class MovingViewer extends PlanViewer3D {
   private until = 0;
   private stepped = 0;
   private showing = false;
+  private readonly marks: ModelMarks;
 
   constructor(container: HTMLElement) {
     super(container);
     shared.moving = () => this.until > 0;
     shared.drawn = () => this.drawn();
+    const parts = this as unknown as Record<string, unknown>;
+    this.marks = new ModelMarks(container, {
+      part: (name) => parts[name],
+      blocks: () => this.blocks,
+      rest: () => this.settle(true),
+      render: () => this.render()
+    });
   }
 
   /** All that is drawn, as one word, for the checks: the same for the same picture. */
@@ -90,16 +101,19 @@ export class MovingViewer extends PlanViewer3D {
     this.blocks = [];
     if (!world) return;
     this.blocks = blocksOf(model);
+    this.marks.shown(model);
     if (before && was) this.begin(world, model, before, was, past);
   }
 
   override set(options: ViewOptions): void {
     if (!this.showing) this.settle();
     super.set(options);
+    this.marks.cut();
   }
 
   override dispose(): void {
     this.settle();
+    this.marks.dispose();
     super.dispose();
   }
 

@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::json;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 #[cfg(target_os = "macos")]
-use tauri::{RunEvent, TitleBarStyle, utils::config::WindowEffectsConfig, window::{Color, Effect, EffectState}};
+use tauri::{RunEvent, TitleBarStyle};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -96,12 +96,7 @@ fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // The plan goes on changing, and the voice speaking, behind other windows.
         .background_throttling(BackgroundThrottlingPolicy::Disabled);
     #[cfg(target_os = "macos")]
-    let window = window
-        .title_bar_style(TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .transparent(true)
-        .background_color(Color(0, 0, 0, 0))
-        .effects(WindowEffectsConfig { effects: vec![Effect::Sidebar], state: Some(EffectState::FollowsWindowActiveState), ..Default::default() });
+    let window = window.title_bar_style(TitleBarStyle::Overlay).hidden_title(true);
     #[cfg(feature = "drive")]
     let window = window.focused(false);
     let window = window.build()?;
