@@ -6,6 +6,7 @@
 
 import { formatPlan, mergePatch, resolveSource } from "@plandl/core";
 import type { ResolvedFurniture, ResolvedOpening, ResolvedPlacement, ResolvedPlan, ResolvedRoom } from "@plandl/core";
+import { homeOf } from "./home.ts";
 import { isThere } from "./options.ts";
 import { isObject } from "./plan.ts";
 import type { Json } from "./plan.ts";
@@ -45,6 +46,8 @@ export interface GridLine {
 /** What a move by hand did, for a patch written before it. */
 export type HandEdit =
   | { kind: "placed"; keys: string[]; place: Json }
+  /** A door between two rooms that is on a wall of one of them now, and written there. */
+  | { kind: "rehomed"; keys: string[]; to: string[] }
   | { kind: "followed"; keys: string[]; from: unknown; to: unknown }
   | { kind: "grid"; keys: string[]; list: "lines_x" | "lines_y"; moved: [from: number, to: number][] }
   | { kind: "gridline"; keys: string[]; axis: Axis; to: number }
@@ -137,8 +140,6 @@ const SIDES: readonly Side[] = ["TOP", "BOTTOM", "LEFT", "RIGHT"];
 const PLACE = ["wall", "offset", "padding", "between", "side", "at", "edge"] as const;
 /** Pieces that belong against a wall; the others can also stand free in the room. */
 const AT_WALL = new Set(["TOILET", "BIDET", "SHOWER", "BATHTUB", "HOOKS", "MIRROR", "WALL_CABINET", "HOOD", "WARDROBE", "FRIDGE", "OVEN", "WASHER", "DISHWASHER", "SINK", "COOKTOP", "HEATER", "SHOE_BENCH", "TV_STAND", "CABINET", "FIREPLACE"]);
-/** Which corner of the room a corner piece is made for: "start" or "end" of its wall. */
-const CORNERS = ["quadrant", "pentagon", "corner"] as const;
 /** What a move by hand must not bring about. */
 const WRONG = new Set(["WINDOW_IN_INNER_WALL", "OPENINGS_OVERLAP"]);
 
@@ -285,6 +286,9 @@ function onSide(house: House, json: Json, held: Placed, side: Side, target: Poin
   if (free < 0) return undefined;
   const object = read(json, keys) as Json;
   const same = side === item.side;
+  // One between two rooms is written in the room whose wall it is measured on, once it has an offset.
+  const home = "between" in object ? homeOf(json, keys, item.room) : keys;
+  const outside = home.length === keys.length;
   const start = centreOf(item);
   const piece = kind === "furniture" ? (item as ResolvedFurniture) : undefined;
 
@@ -305,7 +309,9 @@ function onSide(house: House, json: Json, held: Placed, side: Side, target: Poin
     const place: Json = {};
     const name = kind === "opening" && typeof object.wall === "string" && object.wall.includes(".") ? `${item.room}.${side.toLowerCase()}` : side.toLowerCase();
     if ("between" in object) {
-      Object.assign(place, { between: null, side: null, at: null, wall: `${item.room}.${side.toLowerCase()}`, offset });
+      const { between: _b, side: _s, at: _a, ...kept } = object;
+      if (outside) Object.assign(place, { between: null, side: null, at: null, wall: `${item.room}.${side.toLowerCase()}`, offset });
+      else Object.assign(place, kept, { wall: side.toLowerCase(), offset });
       const door = item as ResolvedOpening;
       if (door.swing === "OUTWARD" && !door.slide) place.opening = "outward";
     } else {
@@ -314,15 +320,16 @@ function onSide(house: House, json: Json, held: Placed, side: Side, target: Poin
       if ("at" in object) place.at = null;
       if (piece && padding !== piece.padding) place.padding = padding === 0 ? null : padding;
       if (piece && offset !== piece.offset) {
-        const corner = CORNERS.find((one) => (object[one] === "start" || object[one] === "end") && (piece.type === "SHOWER" || piece.type === "BATHTUB"));
-        if (corner) {
-          place[corner] = offset <= free / 2 ? "start" : "end";
+        // One made for a corner of the room goes into a corner.
+        if ((piece.type === "SHOWER" || piece.type === "BATHTUB") && (object.corner === "start" || object.corner === "end")) {
+          place.corner = offset <= free / 2 ? "start" : "end";
           place.offset = offset <= free / 2 ? 0 : Math.round(free);
         }
       }
     }
-    let patch = written(keys, place);
-    const edits: HandEdit[] = [{ kind: "placed", keys: [...keys], place }];
+    let patch = written(home, place);
+    if (!outside) patch = mergeDeep(patch, written(keys, null));
+    const edits: HandEdit[] = [outside ? { kind: "placed", keys: [...keys], place } : { kind: "rehomed", keys: [...keys], to: [...home] }];
     if (piece?.type === "CABINET" || piece?.type === "ISLAND") {
       for (const inside of placedIn(house, json)) {
         const child = inside.item as ResolvedFurniture;
@@ -348,7 +355,7 @@ function onSide(house: House, json: Json, held: Placed, side: Side, target: Poin
     const move = resolved(json, patch, edits);
     if (!move) return undefined;
     const after = houseIn(move, house);
-    const now = after && findPlaced(after, move.json, keys);
+    const now = after && findPlaced(after, move.json, home);
     if (!now) return undefined;
     if (kind === "opening") {
       if (joins(plan, item.location.line) !== joins(after.plan, now.item.location.line)) return undefined;
@@ -361,7 +368,7 @@ function onSide(house: House, json: Json, held: Placed, side: Side, target: Poin
   // A wall may be in pieces, whose offsets run on from one to the next: where the thing came to stand tells the rest.
   let offset = same ? item.offset + target[along] - start[along] : target[along] - room.bounds[along === "x" ? "minX" : "minY"] - 50 - item.width / 2;
   let best: Move | undefined;
-  const stands = (move: Move): Point => centreOf(findPlaced(houseIn(move, house)!, move.json, keys)!.item);
+  const stands = (move: Move): Point => centreOf(findPlaced(houseIn(move, house)!, move.json, home)!.item);
   /** As far towards an offset it does not fit at as it goes: up to a nightstand's room, or another room's wall. */
   const nearer = (from: number, to: number): Move | undefined => {
     let found: Move | undefined;
@@ -620,6 +627,21 @@ export function reconcile(patch: Json, edits: readonly HandEdit[], json: Json): 
     if (edit.kind === "followed") {
       const parent = read(next, edit.keys.slice(0, -1));
       if (isObject(parent) && parent.offset === edit.from) parent.offset = edit.to;
+      continue;
+    }
+    if (edit.kind === "rehomed") {
+      const beside = read(next, edit.keys.slice(0, -1));
+      const own = edit.keys.at(-1)!;
+      if (!isObject(beside) || !(own in beside)) continue;
+      const theirs = beside[own];
+      delete beside[own];
+      const room = edit.to.at(-2)!;
+      // With its room gone the door is too.
+      if (room in beside && !isObject(beside[room])) continue;
+      const inside = (beside[room] ??= {}) as Json;
+      const rest = isObject(theirs) ? Object.fromEntries(Object.entries(theirs).filter(([key]) => !(PLACE as readonly string[]).includes(key))) : theirs;
+      if (isObject(theirs) && Object.keys(rest as Json).length < Object.keys(theirs).length) kept.add(`/${edit.to.join("/")}`);
+      inside[edit.to.at(-1)!] = rest;
       continue;
     }
     const object = read(next, edit.keys);

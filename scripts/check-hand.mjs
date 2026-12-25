@@ -54,7 +54,7 @@ try {
   await drag(keys("sofa"), 0, 500, () => picture("sofa"));
   assert.equal((await json("plan:House room:Living sofa")).offset, 1300);
   await drag(keys("door:Living-Kitchen"), 0, 1200);
-  assert.equal((await json("plan:House door:Living-Kitchen")).wall, "Kitchen.left");
+  assert.equal((await json("plan:House room:Kitchen door:Living-Kitchen")).wall, "left");
   await drag(keys("window"), 600, 0);
   assert.equal((await json("plan:House room:Living window")).offset, 2100);
 

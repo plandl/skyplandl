@@ -91,7 +91,10 @@ test("a door slides along the wall its rooms share, and a window to another oute
   const store = onPlot();
   const door = placed(store, "door:Living-Kitchen");
   const moved = moveTo(house(store), store.json, door.keys, { x: 5000, y: 2600 })!;
-  assert.equal(at(moved.json, "plan:House", "door:Living-Kitchen").wall, "Kitchen.left");
+  // On the wall of a room it is written in that room.
+  assert.equal(at(moved.json, "plan:House")["door:Living-Kitchen"], undefined);
+  const { offset, ...rest } = at(moved.json, "plan:House", "room:Kitchen", "door:Living-Kitchen");
+  assert.deepEqual([typeof offset, rest], ["number", { width: 900, wall: "left" }]);
   assert.ok(Math.abs(centreOf(placedIn(houses(moved.plan, moved.json)[0]!, moved.json).find(({ keys }) => keys.at(-1) === "door:Living-Kitchen")!.item).y - 2600) <= 60);
   const middle = moveTo(house(store), store.json, door.keys, { x: 5000, y: 2030 })!;
   assert.deepEqual(at(middle.json, "plan:House", "door:Living-Kitchen"), { between: ["Living", "Kitchen"], width: 900, at: "center" });
@@ -99,6 +102,36 @@ test("a door slides along the wall its rooms share, and a window to another oute
   assert.equal(at(moveTo(house(store), store.json, window.keys, { x: 100, y: 2000 })!.json, "plan:House", "room:Living", "window").wall, "left");
   const inner = moveTo(house(store), store.json, window.keys, { x: 4900, y: 2000 });
   assert.ok(!inner || at(inner.json, "plan:House", "room:Living", "window").wall === "bottom");
+});
+
+test("a door moved into a room by hand is found there by a patch written before", () => {
+  const slid = (): PlanStore => {
+    const store = onPlot();
+    store.seen();
+    store.move(moveTo(house(store), store.json, placed(store, "door:Living-Kitchen").keys, { x: 5000, y: 2600 })!, "door");
+    return store;
+  };
+  const doorOf = (store: PlanStore): Json => at(store.json, "plan:House", "room:Kitchen")["door:Living-Kitchen"] as Json;
+  const wider = slid();
+  const { offset } = doorOf(wider);
+  const result = wider.apply({ "plan:House": { "door:Living-Kitchen": { between: ["Living", "Kitchen"], at: "start", width: 800 } } });
+  assert.deepEqual([result.errors, result.kept], [[], ["/plan:House/room:Kitchen/door:Living-Kitchen"]]);
+  assert.deepEqual(doorOf(wider), { width: 800, wall: "left", offset });
+  assert.equal(at(wider.json, "plan:House")["door:Living-Kitchen"], undefined, "there is one door");
+  const without = slid();
+  assert.deepEqual(without.apply({ "plan:House": { "door:Living-Kitchen": null, "opening:Living-Kitchen": { between: ["Living", "Kitchen"], width: 1200 } } }).errors, []);
+  assert.equal(doorOf(without), undefined);
+  const gone = slid();
+  assert.deepEqual(gone.apply({ "plan:House": { "door:Living-Kitchen": null, "room:Kitchen": null } }).errors, []);
+  assert.equal(at(gone.json, "plan:House")["room:Kitchen"], undefined);
+});
+
+test("a corner shower keeps to the corners of its room", () => {
+  const store = onPlot({ "room:Kitchen": { ...(HOUSE["room:Kitchen"] as Json), fridge: null, shower: { wall: "bottom", offset: 0, width: 900, depth: 900, shape: "quadrant", corner: "start" } } });
+  const moved = moveTo(house(store), store.json, placed(store, "shower").keys, { x: 7400, y: 600 })!;
+  const shower = at(moved.json, "plan:House", "room:Kitchen", "shower");
+  assert.deepEqual([shower.corner, shower.shape, shower.quadrant], ["end", "quadrant", undefined]);
+  assert.ok((shower.offset as number) > 1500);
 });
 
 test("a turned and mirrored house is moved in as it is drawn", () => {
