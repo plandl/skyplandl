@@ -60,6 +60,17 @@ test("the search counts each value with the other wishes kept, and turns houses 
   assert.match(houses.search({ bedrooms: [1, 1], features: ["sauna"] }), /^0 of 3[\s\S]*without bedrooms 1/);
 });
 
+test("what the builder is told to write on the land is right in the language as it is", () => {
+  const land = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf("\nTHE LAND\n"), SYSTEM_PROMPT.indexOf("\nWHAT THE PERSON SELECTS"));
+  const objects = [...land.matchAll(/"[a-z]+:[A-Z0-9]\w*":\{[^{}]*\}/g)].map(([text]) => text);
+  assert.ok(objects.length >= 7, String(objects.length));
+  const store = new PlanStore();
+  store.begin();
+  const { "plan:House": house } = entry("a", 8000, {}).plandl as Json;
+  const plot = { ...(JSON.parse(`{${objects.join(",")}}`) as Json), "path:ToHouse": { from: "Front", to: "House", width: 1200 } };
+  assert.deepEqual(store.apply({ "plan:House": house, "plot:Plot": plot } as Json).errors, []);
+});
+
 test("without houses the prompt and the tools are as they were", () => {
   assert.equal(instructions().system, SYSTEM_PROMPT);
   assert.equal(instructions().tools, TOOLS);
@@ -159,6 +170,17 @@ test("what stands on a terrace stays there when the terrace merged with it goes"
   }
 });
 
+test("an option is switched where its group stands in a storey", () => {
+  const plandl: Json = { version: "1.0", "plan:House": {
+    grid: { lines_x: [5000, 9000], lines_y: [4000, 6000] },
+    "storey:Ground": { level: 0, height: 2700, "group:Outside": { pick: "any", default: ["Porch"] }, "room:Living": { type: "living", x: [0, 1], y: [0, 1] }, "terrace:Deck:Outside:Porch": { x: [0, 1], y: [1, 2] }, "terrace:Side:Outside:Yard": { x: [1, 2], y: [0, 1] } },
+    "storey:Upper": { level: 1, height: 2700, "room:Bed": { type: "bedroom", x: [0, 1], y: [0, 1] } }
+  } };
+  const { json } = switchOption(switchOption(plandl, "Porch", false).json, "Yard", true);
+  assert.deepEqual(resolveSource(formatPlan(json)).plan.terraces.map(({ name }) => name), ["Side"]);
+  assert.equal((json["plan:House"] as Json)["group:Outside"], undefined);
+});
+
 /** Where these things stand in a plan: how far from its middle, and what the checker finds wrong. */
 function standing(json: Json, ends: RegExp): { boxes: number[][]; wrong: string[] } {
   const { plan, document } = resolveSource(formatPlan(json));
@@ -192,14 +214,14 @@ function staysWhenTurned(plandl: Json, ends: RegExp): void {
 test("the opening from a room at the foot of a stair stays on its side when the house is turned", () => {
   const nook = (opening: Json): Json => ({ version: "1.0", "plan:House": {
     grid: { lines_x: [2000, 3000, 4000, 7000], lines_y: [1500, 4000] },
-    "storey:Ground": {
+    "storey:Ground": { level: 0,
       height: 2700,
       "room:Hall": { type: "circulation", x: [0, 1], y: [0, 2] }, "room:Living": { type: "living", x: [3, 4], y: [0, 2] },
       "stair:Stair": { x: [1, 3], y: [0, 2], up: "top", shape: "u", turn: "left", first: 1500 },
       "room:Nook": { type: "circulation", x: [2, 3], y: [0, 1] },
       "opening:Nook-Stair": { between: ["Nook", "Stair"], width: 900, clearance: 0, ...opening }
     },
-    "storey:Upper": { height: 2500, "room:Loft": { type: "living", x: [0, 1], y: [0, 2] }, "room:Bed": { type: "bedroom", x: [3, 4], y: [0, 2] } }
+    "storey:Upper": { level: 1, height: 2500, "room:Loft": { type: "living", x: [0, 1], y: [0, 2] }, "room:Bed": { type: "bedroom", x: [3, 4], y: [0, 2] } }
   } });
   staysWhenTurned(nook({ side: "bottom" }), /opening:Nook-Stair$/);
   staysWhenTurned(nook({ side: "bottom", at: "start" }), /opening:Nook-Stair$/);
@@ -209,8 +231,8 @@ test("the opening to a stair stays on its stretch of the stair's wall when the h
   const space = (type: string, x: Json[string], y: Json[string]): Json => ({ type, x, y });
   staysWhenTurned({ version: "1.0", "plan:House": {
     grid: { lines_x: [2000, 2900, 3900, 4800, 7000], lines_y: [4000, 4600, 6000] },
-    "storey:Ground": { height: 2700, "room:Hall": space("circulation", [0, 5], [1, 3]), "room:Living": space("living", [0, 1], [0, 1]), "room:Study": space("living", [4, 5], [0, 1]), "stair:Stair": { x: [1, 4], y: [0, 1], up: "top", shape: "u", turn: "left" } },
-    "storey:Upper": {
+    "storey:Ground": { level: 0, height: 2700, "room:Hall": space("circulation", [0, 5], [1, 3]), "room:Living": space("living", [0, 1], [0, 1]), "room:Study": space("living", [4, 5], [0, 1]), "stair:Stair": { x: [1, 4], y: [0, 1], up: "top", shape: "u", turn: "left" } },
+    "storey:Upper": { level: 1,
       height: 2500,
       "room:Loft": { ...space("circulation", [0, 5], [2, 3]), merge: ["West", "East"] }, "room:West": space("circulation", [0, 2], [1, 2]), "room:East": space("circulation", [3, 5], [1, 2]),
       // Between two ways to the stair.

@@ -1,12 +1,12 @@
 // Turns and mirrors a whole plan, so that its file says what is drawn: "left" in it is left on the screen, for the model
-// and for a move by hand. PlanDL's orientPlan does it. Where merged rooms have a wall in several stretches, orientPlan
-// (0.13.0) can count an offset from the wrong stretch, and the piece lands elsewhere or outside. So every piece is
-// compared with where it stood, and put there.
+// and for a move by hand. PlanDL's orientPlan does it. Options are switched here too. The walls beside a room that comes
+// with one are measured from elsewhere without it: every piece is compared with where it stood, and put there.
 
 import { formatPlan, orientPlan, pickOption, resolveSource } from "@plandl/core";
 import { FIXED_FURNITURE } from "@plandl/core/internal";
 import type { FurnitureType, ResolvedPlan } from "@plandl/core";
-import { groupsPicking, isThere, optionsOf, pickedIn, wallsVary } from "./options.ts";
+import { homeOf } from "./home.ts";
+import { isThere, optionsOf, pickedIn, picking, takeGroups, wallsVary } from "./options.ts";
 import { isObject, pointerKeys } from "./plan.ts";
 import type { Json } from "./plan.ts";
 
@@ -36,8 +36,9 @@ interface Box {
 interface Piece {
   side: Side;
   box: Box;
-  /** The space whose wall an opening is measured on. */
+  /** For an opening, the space whose wall it is on, and whether its door opens out of that. */
   room?: string;
+  outward?: boolean;
 }
 
 const boxOf = (points: readonly { x: number; y: number }[]): Box => ({
@@ -61,7 +62,7 @@ interface Read {
   wrong: Set<string>;
 }
 
-/** The last plans read: a house is tried in several ways, each time from the same plan. */
+/** The last plans read: the options of a house are often switched one after another. */
 const lately = new Map<string, Read>();
 
 function readPlan(json: Json): Read {
@@ -70,14 +71,14 @@ function readPlan(json: Json): Read {
   if (known) return known;
   const { plan, document } = resolveSource(text);
   const pieces = new Map<string, Piece>();
-  const put = (line: number, side: string, points: readonly { x: number; y: number }[], room?: string): void => {
+  const put = (line: number, side: string, points: readonly { x: number; y: number }[], more: Pick<Piece, "room" | "outward"> = {}): void => {
     const pointer = document.json?.pointers[line - 1];
     const at = side.toLowerCase();
     if (pointer !== undefined && (isEdge(pointer) || !pieces.has(pointer)) && ROUND.includes(at as Side)) {
       // A post parts a railing, and its parts come one by one.
       const parts = isEdge(pointer) ? pieces.get(pointer)?.box : undefined;
       const box = boxOf(parts ? [...points, { x: parts.minX, y: parts.minY }, { x: parts.maxX, y: parts.maxY }] : points);
-      pieces.set(pointer, { side: at as Side, box, ...(room === undefined ? {} : { room }) });
+      pieces.set(pointer, { side: at as Side, box, ...more });
     }
   };
   for (const { location, side, footprint, width, depth } of plan.furniture) {
@@ -87,7 +88,7 @@ function readPlan(json: Json): Read {
     const [across, up] = side === "TOP" || side === "BOTTOM" ? [width / 2, depth / 2] : [depth / 2, width / 2];
     put(location.line, side, [{ x: x - across, y: y - up }, { x: x + across, y: y + up }]);
   }
-  for (const { location, side, start, end, inferred, room } of plan.openings) if (!inferred) put(location.line, side, [start, end], room);
+  for (const { location, side, start, end, inferred, room, swing, slide } of plan.openings) if (!inferred) put(location.line, side, [start, end], { room, outward: swing === "OUTWARD" && !slide });
   for (const { location, side, footprint } of plan.partitions ?? []) put(location.line, side, footprint);
   // Those along a whole side go wherever that is.
   for (const { location, side, start, end } of [...(plan.railings ?? []), ...(plan.steps ?? [])]) {
@@ -103,7 +104,7 @@ function readPlan(json: Json): Read {
 
 const at = (json: Json, pointer: string): unknown => pointerKeys(pointer).reduce<unknown>((inside, key) => (isObject(inside) ? inside[key] : undefined), json);
 
-/** The nearest a piece is put to where it stood, mm: orientPlan writes to a tenth of one. */
+/** The nearest a piece is put to where it stood, mm: lengths are written to a tenth of one. */
 const NEAR = 2;
 /** And a railing or steps: where two meet at a corner, one ends at the other, and which one does can change. */
 const EDGE_NEAR = 250;
@@ -120,7 +121,7 @@ const rise = (box: Box, side: Side): number => ({ bottom: box.minY, top: -box.ma
 
 export interface Turned {
   json: Json;
-  /** Furniture there was no way to write once turned, by JSON Pointer: it was left out. */
+  /** Furniture there was no way to write where it stood, by JSON Pointer: it was left out. */
   lost: string[];
 }
 
@@ -130,98 +131,54 @@ export function turnPlan(json: Json, turn: Turn): Turned | undefined {
   const text = orientPlan(formatPlan(json), turn.quarters, turn.mirror);
   if (text === undefined) return undefined;
   const next = JSON.parse(text) as Json;
-  turnSides(json, next, turn);
-  const seen = new Set<string>();
-  const lost = repair(json, next, turn, seen);
-  // What is there only with an option that is not picked now has to be right as well: it can be picked later.
-  const setup = optionsOf(json);
-  const picked = pickedIn(setup);
-  const key = Object.keys(json).find((one) => one.startsWith("plan:"))!;
-  const [plan, after] = [json[key] as Json, next[key] as Json];
-  let others = setup.options.filter((one) => !picked.includes(one) && JSON.stringify(plan).includes(`:${one}"`));
-  const apart = wallsVary(plan);
-  while (others.length > 0) {
-    // As many at once as can be picked together: each reading of a plan takes its time.
-    const together = others.reduce((all, option, index) => {
-      if (apart && index > 0) return all;
-      const more = pickOption(setup, all, option, true);
-      return all.every((one) => picked.includes(one) || more.includes(one)) ? more : all;
-    }, [...picked]);
-    others = others.filter((one) => !together.includes(one));
-    lost.push(...withPicked(after, groupsPicking(plan, setup, together), () => repair({ ...json, [key]: { ...plan, ...groupsPicking(plan, setup, together) } }, next, turn, seen)));
-  }
-  return { json: next, lost };
+  return { json: next, lost: text.includes('"partition') ? repair(turnedPartitions(json, next, turn), next) : [] };
+}
+
+/** Where a plan's partitions stand once it is turned. orientPlan (0.15.0) puts one across a step in its wall beside the step. */
+function turnedPartitions(json: Json, next: Json, turn: Turn): Map<string, Piece> {
+  const [before, now] = [readPlan(json), readPlan(next)];
+  // The turned plan starts at (0, 0) again: its rooms say how far that is.
+  const whole = ({ rooms, terraces }: ResolvedPlan): Box => boxOf([...rooms, ...terraces].flatMap(({ bounds: { minX, minY, maxX, maxY } }) => [{ x: minX, y: minY }, { x: maxX, y: maxY }]));
+  const [from, to] = [turnBox(whole(before.plan), turn), whole(now.plan)];
+  const [byX, byY] = [to.minX - from.minX, to.minY - from.minY];
+  return new Map([...before.pieces].filter(([pointer]) => isPartition(pointer) && now.pieces.has(pointer)).map(([pointer, { box, side }]) => {
+    const { minX, minY, maxX, maxY } = turnBox(box, turn);
+    return [pointer, { side: sideAfter(side, turn), box: { minX: minX + byX, maxX: maxX + byX, minY: minY + byY, maxY: maxY + byY } }];
+  }));
 }
 
 /**
- * The side of an opening "between" two spaces is the second one's. PlanDL measures one beside a stair on the first one's
- * wall, and orientPlan (0.13.1) then writes the side across from the right one.
- */
-function turnSides(json: Json, next: Json, turn: Turn): void {
-  for (const [pointer, { side, room }] of readPlan(json).pieces) {
-    const between = (at(json, pointer) as Json).between;
-    const opening = at(next, pointer);
-    if (!Array.isArray(between) || between[0] !== room || between[1] === "outside" || !isObject(opening) || opening.side === undefined) continue;
-    opening.side = sideAfter(sideAfter(side, ACROSS), turn);
-  }
-}
-
-/** Does something while a plan's groups pick other options. */
-function withPicked<T>(plan: Json, groups: Json, act: () => T): T {
-  const were = Object.keys(groups).map((group) => [group, plan[group]] as const);
-  Object.assign(plan, structuredClone(groups));
-  const result = act();
-  for (const [group, was] of were) {
-    if (was === undefined) delete plan[group];
-    else plan[group] = was;
-  }
-  return result;
-}
-
-/**
- * Picks an option of a plan's file or leaves it out, and what stands there stays where it is: with a space gone that was
- * merged with it, a wall can be measured from elsewhere. What comes with an option that is not picked is written for
- * when that one is added to those picked now, by turnPlan too.
+ * Picks an option of a plan's file or leaves it out, and what stands there stays where it is: with a space gone from
+ * beside it, a wall can be measured from elsewhere. What comes with an option that is not picked is written for
+ * when that one is added to those picked now, as orientPlan writes it.
  */
 export function switchOption(json: Json, option: string, on: boolean): Turned {
   const key = Object.keys(json).find((one) => one.startsWith("plan:"))!;
   const plan = json[key] as Json;
   const setup = optionsOf(json);
   const [was, now] = [pickedIn(setup), pickOption(setup, pickedIn(setup), option, on)];
-  const next = structuredClone({ ...json, [key]: { ...plan, ...groupsPicking(plan, setup, now) } });
+  const next = structuredClone({ ...json, [key]: picking(plan, setup, now) });
   if (!wallsVary(plan)) return { json: next, lost: [] };
-  const [still, after] = [{ quarters: 0, mirror: false }, next[key] as Json];
+  const after = next[key] as Json;
   const there = (picked: readonly string[]) => (pointer: string): boolean => pointerKeys(pointer).every((one) => isThere(one, picked));
-  const lost = repair(json, next, still, new Set(), there(now));
+  const lost = repair(standing(json, there(now)), next);
   for (const other of setup.options.filter((one) => one !== option && !was.includes(one) && !now.includes(one))) {
     const [before, then] = [pickOption(setup, was, other, true), pickOption(setup, now, other, true)];
-    const from = { ...json, [key]: { ...plan, ...groupsPicking(plan, setup, before) } };
+    const from = { ...json, [key]: picking(plan, setup, before) };
     const own = (pointer: string): boolean => there(then)(pointer) && !there(then.filter((one) => one !== other))(pointer);
-    // The groups as they were are what the setup compares with, so those that change back are written too.
-    const groups = { ...Object.fromEntries(Object.keys(after).filter((one) => one.startsWith("group:")).map((one) => [one, plan[one] ?? after[one]])), ...groupsPicking(plan, setup, then) };
-    lost.push(...withPicked(after, groups, () => repair(from, next, still, new Set(), own)));
+    takeGroups(after, picking(plan, setup, then));
+    lost.push(...repair(standing(from, own), next));
   }
+  takeGroups(after, picking(plan, setup, now));
   return { json: next, lost };
 }
 
-/**
- * Puts what stands in the turned plan `next` where it stood in `json`, but for what was `seen` to before
- * and what is not `ours`. Gives what had to be left out.
- */
-function repair(json: Json, next: Json, turn: Turn, seen: Set<string>, ours: (pointer: string) => boolean = () => true): string[] {
-  const before = readPlan(json);
+const standing = (json: Json, ours: (pointer: string) => boolean): Map<string, Piece> => new Map([...readPlan(json).pieces].filter(([pointer]) => ours(pointer)));
+
+/** Puts these things in the plan `next` where they are wanted, as far as that goes. Gives what had to be left out. */
+function repair(wanted: Map<string, Piece>, next: Json): string[] {
   const written = structuredClone(next);
   let now = readPlan(next);
-  // The turned plan starts at (0, 0) again: its rooms say how far that is.
-  const rooms = (plan: ResolvedPlan): Box[] => [...plan.rooms, ...plan.terraces].map(({ bounds }) => bounds);
-  const whole = (boxes: readonly Box[]): Box => boxOf(boxes.flatMap(({ minX, minY, maxX, maxY }) => [{ x: minX, y: minY }, { x: maxX, y: maxY }]));
-  const [from, to] = [turnBox(whole(rooms(before.plan)), turn), whole(rooms(now.plan))];
-  // Not turned, it starts where it did, even if a terrace at its edge is gone.
-  const [byX, byY] = turn.quarters % 4 === 0 && !turn.mirror ? [0, 0] : [to.minX - from.minX, to.minY - from.minY];
-  const wanted = new Map([...before.pieces].filter(([pointer]) => !seen.has(pointer) && ours(pointer)).map(([pointer, { box, side, room }]): [string, Piece] => {
-    const turned = turnBox(box, turn);
-    return [pointer, { room, side: sideAfter(side, turn), box: { minX: turned.minX + byX, maxX: turned.maxX + byX, minY: turned.minY + byY, maxY: turned.maxY + byY } }];
-  }));
   /** How far a thing is from where it should stand, mm. */
   const awayOf = (pointer: string): number => {
     const { side, box } = wanted.get(pointer)!;
@@ -243,14 +200,27 @@ function repair(json: Json, next: Json, turn: Turn, seen: Set<string>, ours: (po
     }
     return left;
   };
-  // A door on a slanted wall, too long for it by the tenth of a millimetre that was rounded.
-  const slanted = [...now.wrong].filter((pointer) => !wanted.has(pointer) && !seen.has(pointer) && ours(pointer) && typeof (at(next, pointer) as Json | undefined)?.offset === "number");
-  put(new Map(slanted.map((pointer) => [pointer, [{ offset: Math.max(0, Math.floor((at(next, pointer) as Json).offset as number) - 1) }]])), () => true);
-
-  for (const pointer of wanted.keys()) seen.add(pointer);
-  const off = [...wanted.keys()].filter((pointer) => !right(pointer));
-  if (off.length === 0) return [];
-  const felt = feelWalls(next, now.plan, off, wanted);
+  const moved = [...wanted.keys()].filter((pointer) => !right(pointer));
+  if (moved.length === 0) return [];
+  const off = moved.map((pointer) => {
+    const object = at(written, pointer) as Json;
+    if (object.between === undefined) return pointer;
+    // The stretch two spaces share is another now: an offset on the wall of one of them says where on it.
+    const { between: _b, side: _s, at: _a, ...kept } = object;
+    const { side, room, outward } = wanted.get(pointer)!;
+    const keys = pointerKeys(pointer);
+    const home = homeOf(written, keys, room!);
+    const own = home.map((key) => `/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+    for (const json of [written, next]) {
+      write(json, pointer, undefined);
+      write(json, own, { ...kept, wall: home.length === keys.length ? `${room}.${side}` : side, offset: 0, ...(outward ? { opening: "outward" } : {}) });
+    }
+    wanted.set(own, wanted.get(pointer)!);
+    if (own !== pointer) wanted.delete(pointer);
+    return own;
+  });
+  now = readPlan(next);
+  const felt = feelWalls(next, now.plan, off);
   const waysFor = (pointer: string, slide: number): Json[] => placesFor(written, pointer, wanted.get(pointer)!, felt, slide);
   // Where nothing brings a thing back, the nearest that was tried is taken.
   const best = new Map(off.map((pointer) => [pointer, { away: awayOf(pointer), as: at(next, pointer) as Json }]));
@@ -284,44 +254,24 @@ function write(json: Json, pointer: string, value: Json | undefined): void {
 type Walls = ReadonlyMap<string, readonly Felt[]>;
 const wallKey = (pointer: string, side: Side): string => `${pointer.slice(0, pointer.lastIndexOf("/"))} ${side}`;
 
-/** The JSON Pointer of a room or another space. */
-function spaceAt(json: Json, name: string | undefined, inside = ""): string | undefined {
-  for (const [key, value] of Object.entries(json)) {
-    if (!isObject(value)) continue;
-    const pointer = `${inside}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
-    if (/^(room|terrace|stair|void):/.test(key) && key.split(":")[1] === name) return pointer;
-    const deeper = /^(plan|storey):/.test(key) ? spaceAt(value, name, pointer) : undefined;
-    if (deeper) return deeper;
-  }
-  return undefined;
-}
 const padding = (object: Json): number => (typeof object.padding === "number" ? object.padding : 0);
-
-/** Where the wall is kept that an opening between two spaces is measured on: a room's by the room, a stair's by the opening. */
-function sharedKey(json: Json, pointer: string, room: string | undefined, side: Side): string {
-  const space = spaceAt(json, room);
-  return `${space === undefined || kindOf(space) === "stair" ? pointer : space} ${side}`;
-}
 
 /**
  * The ways to write a thing on its wall that would bring it to where it should stand, the likeliest first; or with
  * `slide`, no further from there than that, the nearest first.
  */
-function placesFor(json: Json, pointer: string, { side, box, room }: Piece, walls: Walls, slide: number): Json[] {
+function placesFor(json: Json, pointer: string, { side, box }: Piece, walls: Walls, slide: number): Json[] {
   const object = at(json, pointer) as Json;
-  const between = object.between !== undefined;
   const opening = isOpening(pointer);
   const usual = padding(object);
   const partition = isPartition(pointer);
-  const on = (wall: Side): Json[] => (walls.get(between ? sharedKey(json, pointer, room, wall) : wallKey(pointer, wall)) ?? [])
+  const on = (wall: Side): Json[] => (walls.get(wallKey(pointer, wall)) ?? [])
     .map((one) => ({ offset: slide ? one.offset : one.offset + startOf(box, wall) - one.start, padding: rise(box, wall) - one.rise, away: Math.abs(one.start - startOf(box, wall)) }))
     .filter((one) => one.away < (slide || FEEL) && one.offset > -NEAR && (opening ? Math.abs(one.padding) <= THICK : one.padding > -NEAR))
     .sort((a, b) => (slide ? 0 : Math.abs(a.padding - usual) - Math.abs(b.padding - usual)) || a.away - b.away)
     .map((one) => ({ offset: tenth(Math.max(0, one.offset)), ...(opening || Math.abs(one.padding - usual) <= NEAR ? {} : { padding: tenth(Math.max(0, one.padding)) }) }))
     .filter((place, index, all) => all.findIndex((other) => other.offset === place.offset && other.padding === place.padding) === index);
   const places = on(side);
-  // The end of the stretch that two spaces share can be another's once turned: the wall and the offset say which.
-  if (between) return places.map((place) => ({ ...place, wall: `${room}.${side}`, between: undefined, side: undefined, at: undefined }));
   const across = sideAfter(side, ACROSS);
   if (partition) return [...places, ...on(across).map((place) => ({ padding: usual, ...place, wall: across }))];
   if (opening || FIXED_FURNITURE[pointerKeys(pointer).at(-1)!.split(":")[0]!.toUpperCase() as FurnitureType]) return places;
@@ -347,16 +297,14 @@ interface Felt {
 }
 
 /** Where offsets come out on the walls these pieces stand on: narrow pieces are tried all along them, on a copy. */
-function feelWalls(json: Json, plan: ResolvedPlan, pointers: readonly string[], wanted: ReadonlyMap<string, Piece>): Map<string, Felt[]> {
+function feelWalls(json: Json, plan: ResolvedPlan, pointers: readonly string[]): Map<string, Felt[]> {
   const copy = structuredClone(json);
-  const between = pointers.filter((pointer) => (at(json, pointer) as Json).between !== undefined);
-  const shared = between.map((pointer) => sharedKey(json, pointer, wanted.get(pointer)!.room, wanted.get(pointer)!.side)).filter((key) => !isOpening(key.slice(0, key.lastIndexOf(" "))));
-  const walls = new Set([...shared, ...pointers
+  const walls = new Set(pointers
     .filter((pointer) => /^(room|terrace|stair|void):/.test(pointerKeys(pointer).at(-2) ?? "") && typeof (at(json, pointer) as Json).offset === "number")
     .flatMap((pointer) => {
       const side = String((at(json, pointer) as Json).wall).split(".").at(-1) as Side;
       return ROUND.includes(side) ? [wallKey(pointer, side), wallKey(pointer, sideAfter(side, ACROSS))] : [];
-    })]);
+    }));
   const spaces = [...plan.rooms, ...plan.terraces, ...plan.stairs, ...plan.voids];
   const tried = new Map<string, { wall: string; offset: number }>();
   for (const wall of walls) {
@@ -375,14 +323,6 @@ function feelWalls(json: Json, plan: ResolvedPlan, pointers: readonly string[], 
   for (const [pointer, { wall, offset }] of tried) {
     const piece = pieces.get(pointer);
     if (piece) felt.get(wall)!.push({ offset, start: startOf(piece.box, piece.side), rise: rise(piece.box, piece.side) });
-  }
-  // Nothing stands on a stair's walls to feel them with: an opening is tried at both ends of its own.
-  for (const pointer of between) {
-    const { side, box, room } = wanted.get(pointer)!;
-    const stair = plan.stairs.find(({ name, storey }) => name === room && (storey === undefined || pointerKeys(pointer).includes(`storey:${storey}`)));
-    const length = stair?.wallLengths?.[side.toUpperCase() as "TOP"];
-    const width = side === "top" || side === "bottom" ? box.maxX - box.minX : box.maxY - box.minY;
-    if (length !== undefined) felt.set(sharedKey(json, pointer, room, side), [0, length - width].map((offset) => ({ offset, start: startOf(box, side), rise: rise(box, side) })));
   }
   return felt;
 }
