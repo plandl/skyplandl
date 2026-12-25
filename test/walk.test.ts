@@ -24,6 +24,12 @@ class FakeViewer implements Viewer {
   async walkIn(spot: Spot): Promise<void> { this.spots.push(spot); this.view = { mode: "3d", walk: { ...spot, pitch: 0 } }; }
 }
 
+/** Sleeps that take no time but the clock's; `slow` is the least a sleep lasts, as when the system saves power. */
+function clock(slow = 0): { now: () => number; sleep: (ms: number) => Promise<void> } {
+  let at = 0;
+  return { now: () => at, sleep: async (ms) => { at += Math.max(ms, slow); } };
+}
+
 test("a room is found by its name, its type or a part of it", () => {
   const places = new Places(example().plan!);
   assert.equal(places.find("the living room")?.name, "Living");
@@ -46,7 +52,7 @@ test("the way to a room leads through the doors", () => {
 test("a walk goes on in the same place of the same room when the plan changes round it", async () => {
   const store = example();
   const viewer = new FakeViewer();
-  const director = new Director(viewer, { sleep: async () => {} });
+  const director = new Director(viewer, clock());
   await director.update(store.text, store.plan!);
   await director.show({ view: "walk", room: "kitchen" }).done;
   const before = viewer.view.walk!;
@@ -73,7 +79,7 @@ test("a tour goes through every room, stops when told, and says what cannot be s
   const viewer = new FakeViewer();
   const rooms: string[] = [];
   let ended = false;
-  const director = new Director(viewer, { sleep: async () => {}, onRoom: (name) => rooms.push(name), onTourEnd: () => { ended = true; } });
+  const director = new Director(viewer, { ...clock(), onRoom: (name) => rooms.push(name), onTourEnd: () => { ended = true; } });
   assert.equal(director.show({ view: "3d" }).ok, false);
   await director.update(store.text, store.plan!);
   assert.match(director.show({ view: "walk", room: "sauna" }).said, /no sauna/);
@@ -85,4 +91,22 @@ test("a tour goes through every room, stops when told, and says what cannot be s
   director.stop();
   await done;
   assert.deepEqual(rooms, []);
+});
+
+test("a walk takes as long as it should where a sleep lasts a second at least", async () => {
+  const took: number[] = [];
+  for (const slow of [0, 1000]) {
+    const store = example();
+    const viewer = new FakeViewer();
+    const time = clock(slow);
+    const director = new Director(viewer, time);
+    await director.update(store.text, store.plan!);
+    await director.show({ view: "walk", room: "bedroom" }).done;
+    const from = time.now();
+    await director.show({ view: "walk", room: "kitchen" }).done;
+    assert.equal(director.describe(), "walking in Kitchen");
+    took.push(time.now() - from);
+  }
+  assert.ok(took[0]! > 0);
+  assert.equal(took[1], took[0]);
 });
