@@ -174,20 +174,43 @@ fn place_buttons(window: &WebviewWindow) {
     drop(window.run_on_main_thread(place));
 }
 
-/// Covered by another window, a page counts as hidden and WebKit lets its timers run once a second: the plan would stop
-/// growing while the person talks with a browser in front. WebKit's switch for this is not public, hence the question
-/// whether it is there; without it the app works, only slower when covered.
+/// The plan goes on changing, and the voice speaking, while the person looks at something else. macOS and WebKit slow an
+/// app they take for idle, in three ways, and each is turned off here:
+/// - a covered window's page counts as hidden;
+/// - a page counts as idle when it is hidden, and also when nothing was seen to change in the app's windows for half a
+///   minute or so, while it still calls itself visible: its timers then run once a second, and its process is slowed;
+/// - App Nap slows the app itself behind others, and the frames of its page with it.
+///
+/// WebKit's switches for the first two are not public, hence the question whether they are there; without them the app
+/// works, only slower at such times.
 #[cfg(target_os = "macos")]
 fn keep_awake(webview: tauri::webview::PlatformWebview) {
+    use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
-    use objc2::{msg_send, sel};
+    use objc2::{class, msg_send, sel};
+    /// `NSActivityUserInitiatedAllowingIdleSystemSleep`: no App Nap, and the Mac still sleeps when it is left alone.
+    const WORKING: u64 = 0x00EF_FFFF;
+    macro_rules! turn_off {
+        ($object:expr, $switch:ident) => {
+            let has: bool = msg_send![$object, respondsToSelector: sel!($switch:)];
+            if has {
+                let _: () = msg_send![$object, $switch: false];
+            }
+        };
+    }
     let view = webview.inner().cast::<AnyObject>();
-    // SAFETY: Tauri gives the window's own WKWebView, on the main thread, and the method is called only where it exists.
+    // SAFETY: Tauri gives the window's own WKWebView, on the main thread, and WebKit's own methods, which take one BOOL,
+    // are called only where they exist. The activity is never ended: it is the app's for as long as it runs.
     unsafe {
-        let has: bool = msg_send![view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)];
-        if has {
-            let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
-        }
+        let configuration: *mut AnyObject = msg_send![view, configuration];
+        let preferences: *mut AnyObject = msg_send![configuration, preferences];
+        turn_off!(view, _setWindowOcclusionDetectionEnabled);
+        turn_off!(preferences, _setHiddenPageDOMTimerThrottlingEnabled);
+        turn_off!(preferences, _setPageVisibilityBasedProcessSuppressionEnabled);
+        let process: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
+        let reason: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: c"The plan is drawn as the person speaks".as_ptr()];
+        let activity: Option<Retained<AnyObject>> = msg_send![process, beginActivityWithOptions: WORKING, reason: reason];
+        std::mem::forget(activity);
     }
 }
 
