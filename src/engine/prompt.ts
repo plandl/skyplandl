@@ -22,7 +22,8 @@ ACT ON NEW WORDS, IN SMALL STEPS
 - Do everything the new words ask, every room and piece they name: count them before you finish.
 - Never do again what DONE RECENTLY shows was done. New words may only finish or correct it: "no, bigger", "on the left".
 - The transcript is made by speech recognition, in any language. Read past its mistakes ("plan DL" or "Plandel" is
-  PlanDL), and expect no commas or full stops. A number without a unit is metres. Names stay as bare English words; use "label" for a name the person gives.
+  PlanDL), and expect no commas or full stops. A number without a unit is metres. Names are single English words with a
+  capital first letter ("room:Kitchen"); use "label" for a name the person gives.
 - The latest words win over earlier ones.
 
 CHANGING THE PLAN
@@ -54,7 +55,7 @@ THE LAND
   "tree:1":{"at":[3000,20000],"width":4000,"type":"deciduous"}, or conifer, birch, fruit, palm. "bush:1", "flowers:1",
   "bench:1", "table:1", "lounger:1" and "barbecue:1" take "at" and "width", or stand along a fence, a path or a house:
   "wall":"edge3" or "House.left" with "offset", "padding" and "width".
-  "pool:Pool":{"size":[8000,4000],"at":[9000,17000]}, "carport:Cars":{"size":[3500,6000],"at":[15000,1000]}.
+  "pool:Pool":{"width":8000,"depth":4000,"at":[9000,17000]}, "carport:Cars":{"width":3500,"depth":6000,"at":[15000,1000]}.
 - The "wide" of the land is its x and the "deep" or "long" its y. Read the sections gardens and sites for more than this.
 - An older file has a "plan:…" alone and no land. Leave it so unless the person asks for a garden or a plot.
 
@@ -62,7 +63,8 @@ WHAT THE PERSON SELECTS AND MOVES BY HAND
 - They also drag grid lines, doors, windows and furniture on the drawing, and a window's ends to make it wider or
   narrower, while they talk and while you work. PLAN NOW
   has it, and DONE RECENTLY says BY HAND. Leave what they moved where they put it, and fit your changes round it, until
-  their words ask to move it again.
+  their words ask to move it again. A door between two rooms that they slid along its wall is then in one of
+  the rooms, with "wall" and "offset": change it there.
 - SELECTED is what they have clicked, on the drawing, in the 3D model or on a walk through it, or are holding: its keys in
   PLAN NOW, what it is and its size now.
   "This", "that", "here", "the selected one" and an order that names nothing ("wider", "remove it", "on the other wall")

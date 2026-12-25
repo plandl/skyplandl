@@ -330,7 +330,7 @@ export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: W
       if (!entry) continue;
       // The house before may have left no room for one.
       if (found) base[land] = withPath(base[land] as Json, entry[0].slice("building:".length));
-      const { rotate: _r, mirror: _m, size: _s, ...kept } = entry[1];
+      const { rotate: _r, mirror: _m, width: _w, depth: _d, ...kept } = entry[1];
       // Switching an option leaves the house where it is, as long as it fits there.
       const { from: _f, anchor: _a, ...loose } = kept;
       const places = [...(same && !found && !rotate && !flip ? [kept] : []), ...spots(way.faces.size, on, larger ? undefined : stood).map(([x, y]) => ({ ...loose, at: [x + way.faces.steps.left, y + way.faces.steps.bottom] }))];

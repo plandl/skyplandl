@@ -13,16 +13,28 @@ export function optionsOf(json: Json): OptionSetup {
 
 export const pickedIn = (setup: OptionSetup): string[] => setup.groups.flatMap(({ defaults }) => defaults);
 
-/** The groups of a plan written so that these options are picked: only those that change. */
-export function groupsPicking(plan: Json, setup: OptionSetup, picked: readonly string[]): Json {
-  const groups: Json = {};
+/** A plan with its groups written so that these options are picked. A group stands in the plan or in one of its storeys. */
+export function picking(plan: Json, setup: OptionSetup, picked: readonly string[]): Json {
+  const next = { ...plan };
   for (const { name, pick, options, defaults } of setup.groups) {
     const now = options.filter((option) => picked.includes(option));
     if (name === undefined || now.join() === defaults.join()) continue;
-    const old = plan[`group:${name}`];
-    groups[`group:${name}`] = { ...(isObject(old) ? old : {}), default: pick === "ONE" ? now[0] : now };
+    const key = `group:${name}`;
+    const storey = Object.keys(next).find((one) => one.startsWith("storey:") && isObject(next[one]) && key in (next[one] as Json));
+    const inside = storey === undefined ? next : { ...(next[storey] as Json) };
+    if (storey !== undefined) next[storey] = inside;
+    inside[key] = { ...(isObject(inside[key]) ? inside[key] : {}), default: pick === "ONE" ? now[0] : now };
   }
-  return groups;
+  return next;
+}
+
+/** Writes a plan's groups, wherever they stand, as another version of it has them. */
+export function takeGroups(plan: Json, from: Json): void {
+  for (const key of Object.keys(plan)) if (key.startsWith("group:") && !(key in from)) delete plan[key];
+  for (const [key, value] of Object.entries(from)) {
+    if (key.startsWith("group:")) plan[key] = structuredClone(value);
+    else if (key.startsWith("storey:") && isObject(value) && isObject(plan[key])) takeGroups(plan[key], value);
+  }
 }
 
 /** Whether an object is there with these options picked: "terrace:Porch:Outside:Covered" needs Covered. */
@@ -31,19 +43,9 @@ export function isThere(key: string, picked: readonly string[]): boolean {
 }
 
 /**
- * Whether spaces that come and go with an option are merged with others. The walls of those are then measured from
- * elsewhere with it and without it.
+ * Whether spaces come and go with an option. The walls of those beside them are measured from elsewhere without them:
+ * they are merged, or the corner between them is another.
  */
 export function wallsVary(plan: Json): boolean {
-  const spaces: [string, Json][] = [];
-  const look = (inside: Json): void => {
-    for (const entry of Object.entries(inside)) {
-      if (!isObject(entry[1])) continue;
-      if (/^(room|terrace|stair|void):/.test(entry[0])) spaces.push(entry as [string, Json]);
-      else if (entry[0].startsWith("storey:")) look(entry[1]);
-    }
-  };
-  look(plan);
-  const coming = new Set(spaces.map(([key]) => key.split(":")).filter((parts) => parts.length > 2).map(([, name]) => name));
-  return spaces.some(([key, { merge }]) => Array.isArray(merge) && merge.length > 0 && (coming.has(key.split(":")[1]) || merge.some((name) => coming.has(name))));
+  return Object.entries(plan).some(([key, value]) => isObject(value) && (key.startsWith("storey:") ? wallsVary(value) : /^(room|terrace|stair|void):[^:]*:/.test(key)));
 }
