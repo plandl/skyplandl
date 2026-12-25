@@ -11,6 +11,7 @@ Talk, and a floor plan is built as you speak. SkyPlanDL is a desktop app: you de
 - **Start from a whole house.** "Something with three bedrooms and a sauna, for a narrow plot." A hundred ready-made houses come with the app: the AI finds one that fits, turns it to the street and the sun, and you change it from there.
 - **Move things while you talk.** Drag a wall, a door, the sofa, a tree or the fence, even while the AI is changing the plan: both changes are kept.
 - **Walk through it.** "Show me in 3D." "Walk me through the house." "Go to the kitchen." The plan can change during the walk, and you stay where you are.
+- **See it in another season.** "Show me how it looks in autumn." "At sunset." "In December, at night." "Back to normal."
 - **Interrupt it.** The app listens while it speaks and stops when you do. Esc stops whatever it is doing.
 - **Nothing but the plan.** The plan fills the window. The microphone button and the words you are saying lie over it, and the words fade once they are done.
 - **Your files.** Plans are open [PlanDL](https://plandl.org) files (`.plandl.json`), opened and saved wherever you like. A plan saved before PlanDL 0.15 still opens: its file stays as it is, and saving makes a new one.
@@ -89,6 +90,14 @@ Click a window, a piece of furniture, a wall or a room, in 2D, in 3D, from outsi
 - A drag turns the picture and selects nothing. A click on a door still opens or shuts it, and one on a fireplace lights it; both are selected too.
 - On a walk, a click on the floor takes you there, so to select the room click its ceiling.
 
+## Seasons and hours
+
+Ask to see the house in spring, summer, autumn or winter, in a month or on a date, at sunrise, in the morning, at noon, in the afternoon, at sunset, in the evening, at night or at a clock time: "show me how it looks in autumn", "at sunset", "on a winter night". From the plan the view goes outside; on a walk you stay where you are. "Back to normal" returns to what you saw before. The plan itself does not change, so there is nothing to undo.
+
+- The app picks the day when the season shows most where the house stands: autumn comes in October or November in Europe, in April or May in Australia. Sunrise and sunset are those of the place and the day.
+- The place and north are those in the Sun panel, London until you choose another. The panel opens with the day and hour you asked for, and you can go on from there by hand.
+- The colours are in the garden. Without trees there is little of autumn to see, and the app says so.
+
 ## What is sent, and where
 
 Everything goes to [OpenRouter](https://openrouter.ai/privacy), which passes it to the provider of the model, and nowhere else. SkyPlanDL has no server, no account and no analytics.
@@ -128,7 +137,7 @@ Muse writes down what you say while you say it, and speaks. It says only what th
 
 Every patch goes through PlanDL's own compiler first. A plan with errors never replaces the one on the screen: the errors, which say what to change, go back to the model. When only a sofa does not fit, the room appears without it and the sofa is tried again.
 
-Short orders such as "undo" and "show me in 3D" are carried out at once, without asking the model.
+Short orders such as "undo", "show me in 3D" and, in English, "show me how it looks in autumn" are carried out at once, without asking the model.
 
 | | |
 | --- | --- |
@@ -154,6 +163,7 @@ npm run check:window # what lies over the plan: the microphone, the words, a fir
 npm run check:hand   # moving things by hand, also while the plan is being changed
 npm run check:select # selecting by a click, in 2D, in 3D and on a walk
 npm run check:motion # changes in motion: they end as the plan is, whatever comes meanwhile
+npm run check:seasons # seasons and hours, outside and on a walk, and back to what there was
 npm run check:models # choosing the model that draws, with a stand-in for OpenRouter
 npm run check:files  # a plan saved before PlanDL 0.15: it opens, and its file stays as it was
 npm run check:voice  # recorded speech through the microphone's way to a stand-in for OpenRouter (macOS)

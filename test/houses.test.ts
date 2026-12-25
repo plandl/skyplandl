@@ -28,7 +28,7 @@ function setup(replies: [string, Json][][], houses: Houses | undefined = read())
       requests.push(structuredClone(request));
       for (const [index, [name, args]] of (replies.shift() ?? []).entries()) onEvent({ type: "call", call: { id: `c${requests.length}-${index}`, name, args: JSON.stringify(args) } });
     }
-  }, { show: () => ({ ok: true, said: "" }), isRoom: () => false, view: () => "the plan", file: async () => "", onState: () => {}, onReport: (report) => reports.push(report), onCost: () => {}, onError: assert.fail }, { houses: () => houses });
+  }, { show: () => ({ ok: true, said: "" }), light: () => ({ ok: true, said: "showing it" }), lit: () => false, isRoom: () => false, view: () => "the plan", file: async () => "", onState: () => {}, onReport: (report) => reports.push(report), onCost: () => {}, onError: assert.fail }, { houses: () => houses });
   const say = async (words: string): Promise<void> => {
     transcript.enter(words, performance.now());
     do await new Promise((done) => setTimeout(done, 5)); while (!builder.settled);

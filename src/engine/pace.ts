@@ -13,7 +13,7 @@ export interface Pending {
 /** The words end where a clause does. */
 const CLAUSE_END = /[,.;:!?…。，、]["')\]]?$/;
 /** They end on a word that wants another after it: "and", "with a", "next to the". */
-const UNFINISHED = /\b(a|an|the|and|or|with|to|of|in|on|at|by|for|from|next|into|about|is|its|it's|then|so|um|uh|like|maybe|let's|i|i'd|we|that|which|where|make|put|add|move|other|another|more|some|my|need|want|have|me|show|go|walk)$/i;
+const UNFINISHED = /\b(a|an|the|and|or|with|to|of|in|on|at|by|for|from|next|into|about|is|its|it's|then|so|um|uh|like|maybe|let's|i|i'd|we|that|which|where|make|put|add|move|other|another|more|some|my|need|want|have|me|show|go|walk|look|looks)$/i;
 
 export const PACE = {
   /** Quiet after a clause that ended, ms. */

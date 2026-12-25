@@ -5,6 +5,7 @@ import { PLANDL_CORE, SPEC_SECTIONS, specSection } from "@plandl/core/spec";
 import type { Tool } from "../shared/model.ts";
 import { VIEWS } from "./director.ts";
 import type { Houses } from "./houses.ts";
+import { HOURS, SEASONS } from "./season.ts";
 
 const RULES = `You are the builder in SkyPlanDL, an app where a person talks and a floor plan is built while they speak. A
 voice speaks for you: it says what you give say, and what was done. You read the live transcript and act on it with tools. You are called again and again, every
@@ -77,6 +78,11 @@ WHAT THE PERSON SELECTS AND MOVES BY HAND
 OTHER TOOLS
 - show changes what the person sees. "Show me in 3D", "from outside", "back to the plan", "go to the kitchen" (walk with
   room), "walk me through the house" (tour). Do not change the view unless asked. During a walk, changes go on as usual.
+- show_when shows the house in another season, on a date or at a time of day: "show me how it looks in autumn" (season),
+  "in December" (date), "at sunset" (time), "on a winter night" (season and time). "Back to normal", "as it was before" is
+  season normal. The app knows the place, finds the day and the hour, and goes where it is seen: no show is needed. Give
+  only what they said. It is a way of looking: change nothing in the plan for it, and add no trees. ON SCREEN has the day
+  and the hour shown now, for "an hour later" or "a month earlier". For where the sun falls on the floors, show the plan after it.
 - undo takes back whole steps, the last first; DONE RECENTLY numbers them. "Undo" alone is one step. "Undo the armchair"
   is the steps that added and moved it, when nothing else was changed since; else take only it out with change_plan.
 - say speaks one short sentence, under 20 words, in the person's language: an answer to what they asked (sizes are in
@@ -128,6 +134,21 @@ export const TOOLS: Tool[] = [
           storey: { type: "string", description: "The storey to show, by its name in the plan." }
         },
         required: ["view"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "show_when",
+      description: "Shows the house in another season, on another date or at another time of day. What is left out stays as it is shown.",
+      parameters: {
+        type: "object",
+        properties: {
+          season: { type: "string", enum: [...SEASONS, "normal"], description: "normal: back to how it was shown before." },
+          date: { type: "string", description: "MM-DD, or MM for a month, or today. Not with a season." },
+          time: { type: "string", description: `${HOURS.join(", ")}, or HH:MM.` }
+        }
       }
     }
   },
