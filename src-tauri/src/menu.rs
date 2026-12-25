@@ -31,12 +31,12 @@ pub fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .select_all()
         .build()?;
     let voice = SubmenuBuilder::new(app, "Voice")
-        .item(&item("Start, or Mute", "mute", "CmdOrCtrl+Shift+M")?)
+        .item(&item("Talk, or Mute", "mute", "CmdOrCtrl+Shift+M")?)
         .item(&item("Stop What Is Being Done", "stop", "CmdOrCtrl+.")?)
         .separator()
         .item(&item("Watch the Demo", "demo", "")?)
         .build()?;
-    let view = SubmenuBuilder::new(app, "View").item(&item("Show or Hide the Conversation", "talk", "CmdOrCtrl+\\")?).separator().fullscreen().build()?;
+    let view = SubmenuBuilder::new(app, "View").fullscreen().build()?;
     let window = SubmenuBuilder::new(app, "Window").minimize().maximize().build()?;
 
     let menu = MenuBuilder::new(app);

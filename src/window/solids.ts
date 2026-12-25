@@ -228,8 +228,8 @@ export class Finder {
     }
   }
 
-  /** -1 when it is in none. */
-  find(positions: Float32Array, start: number): number {
+  /** Whose a triangle is, of the boxes `may` lets through; -1 when it is in none. */
+  find(positions: Float32Array, start: number, may: (index: number) => boolean = () => true): number {
     const [ax, ay, az] = [positions[start]!, positions[start + 1]!, positions[start + 2]!];
     const [bx, by, bz] = [positions[start + 3]!, positions[start + 4]!, positions[start + 5]!];
     const [cx, cy, cz] = [positions[start + 6]!, positions[start + 7]!, positions[start + 8]!];
@@ -240,7 +240,7 @@ export class Finder {
     const [z0, z1] = [Math.min(az, bz, cz), Math.max(az, bz, cz)];
     for (const index of cell) {
       const { min, max } = this.boxes[index]!;
-      if (x0 >= min[0]! && x1 <= max[0]! && y0 >= min[1]! && y1 <= max[1]! && z0 >= min[2]! && z1 <= max[2]!) return index;
+      if (x0 >= min[0]! && x1 <= max[0]! && y0 >= min[1]! && y1 <= max[1]! && z0 >= min[2]! && z1 <= max[2]! && may(index)) return index;
     }
     return -1;
   }

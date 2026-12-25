@@ -34,7 +34,7 @@ export async function standIn(turns, { word = 330 } = {}) {
       seen.requests += 1;
       const { messages, tools, ...how } = JSON.parse(body);
       const { content } = messages[0];
-      seen.asked.push({ ...how, tools: tools.map(({ function: { name } }) => name), marked: Array.isArray(content) && content[0].cache_control?.type === "ephemeral", begins: messages.at(-1).role === "user" && !messages.some(({ role }) => role === "assistant") });
+      seen.asked.push({ ...how, last: messages.findLast(({ role }) => role === "user").content, tools: tools.map(({ function: { name } }) => name), marked: Array.isArray(content) && content[0].cache_control?.type === "ephemeral", begins: messages.at(-1).role === "user" && !messages.some(({ role }) => role === "assistant") });
       const gone = new AbortController();
       response.on("close", () => gone.abort());
       response.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -104,5 +104,5 @@ export async function standIn(turns, { word = 330 } = {}) {
   });
 
   await new Promise((done) => http.listen(0, "127.0.0.1", done));
-  return { url: `http://127.0.0.1:${http.address().port}`, seen, /** What is about to be typed, and how it will be answered. */ expect: (turn) => model.expect(turn), close: () => { http.closeAllConnections(); http.close(); } };
+  return { url: `http://127.0.0.1:${http.address().port}`, seen, /** What is about to be said, and how it will be answered. */ expect: (turn) => model.expect(turn), close: () => { http.closeAllConnections(); http.close(); } };
 }

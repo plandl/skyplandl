@@ -3,6 +3,9 @@
 // each thing, when each one moves, and how. The changed plan is always shown whole at once; motion only delays where its
 // things are seen, by the clock, so a change that comes during another waits for nothing.
 
+import type { Scene3D } from "@plandl/3d";
+import type { Hit, Mark } from "../engine/select.ts";
+
 /** The longest any change is in motion, ms. */
 export const LONGEST = 950;
 
@@ -148,8 +151,23 @@ export const between = (from: Box, to: Box, share: number): Box => {
   return { min: mix(from.min, to.min), max: mix(from.max, to.max) };
 };
 
-/** Between the window and the 3D view, which is loaded later: whether the model shown next is a change to be seen happen, and whether one is. */
-export const model: { moves: boolean; moving: () => boolean; drawn: () => string } = { moves: false, moving: () => false, drawn: () => "" };
+/** Between the window and the 3D view, which is loaded later. */
+export interface Between {
+  /** Whether the model shown next is a change to be seen happen, and whether one is. */
+  moves: boolean;
+  moving: () => boolean;
+  drawn: () => string;
+  /** Something was clicked in the model. */
+  clicked: (hit: Hit) => void;
+  /** What to draw round in a model, and to do so now. */
+  marks: ((scene: Scene3D) => Mark[]) | undefined;
+  mark: () => void;
+  /** Where on the screen a point of a solid is, and how many marks are drawn, for the checks. */
+  spot: (id: RegExp, face?: "top" | "side") => { x: number; y: number } | undefined;
+  marked: () => number;
+}
+
+export const model: Between = { moves: false, moving: () => false, drawn: () => "", clicked: () => {}, marks: undefined, mark: () => {}, spot: () => undefined, marked: () => 0 };
 
 /** Whether a changed plan is to move: the person's choice, which is kept, and the system's setting, which goes before it. */
 export class Wish {

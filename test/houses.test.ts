@@ -30,7 +30,7 @@ function setup(replies: [string, Json][][], houses: Houses | undefined = read())
     }
   }, { show: () => ({ ok: true, said: "" }), isRoom: () => false, view: () => "the plan", file: async () => "", onState: () => {}, onReport: (report) => reports.push(report), onCost: () => {}, onError: assert.fail }, { houses: () => houses });
   const say = async (words: string): Promise<void> => {
-    transcript.type(words, performance.now());
+    transcript.enter(words, performance.now());
     do await new Promise((done) => setTimeout(done, 5)); while (!builder.settled);
     await new Promise((done) => setTimeout(done, 5));
   };

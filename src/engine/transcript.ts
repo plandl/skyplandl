@@ -9,8 +9,8 @@ export interface Utterance {
   /** When its first and its last fragment came, ms (the app's clock). */
   began: number;
   at: number;
-  /** Typed in the box, not spoken. */
-  typed?: true;
+  /** It came at once, not word by word. */
+  whole?: true;
 }
 
 /** A silence longer than this starts a new line of the transcript, ms; a shorter one does if the other has spoken since. */
@@ -23,7 +23,7 @@ export class Transcript {
   private fresh = "";
   private freshSince: number | undefined;
   private freshAt = 0;
-  private freshTyped = false;
+  private freshWhole = false;
   private readonly listeners = new Set<(speaker: Speaker) => void>();
 
   onChange(listener: (speaker: Speaker) => void): void {
@@ -33,7 +33,7 @@ export class Transcript {
   add(speaker: Speaker, delta: string, at: number): void {
     if (delta === "") return;
     // The other speaker's fragments may fall between two of this one's: speech overlaps.
-    const own = this.lines.slice(-3).findLast((line) => line.speaker === speaker && !line.typed);
+    const own = this.lines.slice(-3).findLast((line) => line.speaker === speaker && !line.whole);
     const goesOn = own !== undefined && at - own.at < (own === this.lines.at(-1) ? NEW_LINE_AFTER : NEW_TURN_AFTER);
     if (goesOn) {
       own.text += delta;
@@ -43,17 +43,17 @@ export class Transcript {
     this.tell(speaker);
   }
 
-  /** A line typed in the text box: complete as it is. */
-  type(text: string, at: number): void {
-    this.push({ speaker: "person", text, began: at, at, typed: true });
+  /** A line of the person's that comes at once: the tests' way in, without a voice. */
+  enter(text: string, at: number): void {
+    this.push({ speaker: "person", text, began: at, at, whole: true });
     this.gather(` ${text}`, at);
-    this.freshTyped = true;
+    this.freshWhole = true;
     this.tell("person");
   }
 
   /** A line the app writes for the voice when no voice is connected. */
   reply(text: string, at: number): void {
-    this.push({ speaker: "voice", text, began: at, at, typed: true });
+    this.push({ speaker: "voice", text, began: at, at, whole: true });
     this.tell("voice");
   }
 
@@ -73,9 +73,9 @@ export class Transcript {
   }
 
   /** The person's words nobody has acted on yet. */
-  get pending(): { text: string; words: number; since: number; at: number; typed: boolean } {
+  get pending(): { text: string; words: number; since: number; at: number; whole: boolean } {
     const text = this.fresh.trim();
-    return { text, words: text === "" ? 0 : text.split(/\s+/).length, since: this.freshSince ?? 0, at: this.freshAt, typed: this.freshTyped };
+    return { text, words: text === "" ? 0 : text.split(/\s+/).length, since: this.freshSince ?? 0, at: this.freshAt, whole: this.freshWhole };
   }
 
   /** Takes the new words, to act on them. */
@@ -83,7 +83,7 @@ export class Transcript {
     const text = this.fresh.trim();
     this.fresh = "";
     this.freshSince = undefined;
-    this.freshTyped = false;
+    this.freshWhole = false;
     return text;
   }
 

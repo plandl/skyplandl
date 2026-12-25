@@ -8,7 +8,9 @@ import type { Json } from "../src/engine/plan.ts";
 import { Transcript } from "../src/engine/transcript.ts";
 import type { ModelClient, ModelRequest } from "../src/shared/model.ts";
 
-type Reply = [name: string, args: Json][] | Error | "hang";
+type Calls = [name: string, args: Json][];
+/** A function is run once the model is asked: something happens while it works. */
+type Reply = Calls | Error | "hang" | (() => Calls);
 
 /** A builder whose model gives the replies in turn. */
 function setup(replies: Reply[], picked?: () => string | undefined) {
@@ -21,7 +23,8 @@ function setup(replies: Reply[], picked?: () => string | undefined) {
   const model: ModelClient = {
     async ask(request, onEvent, signal) {
       requests.push(structuredClone(request));
-      const reply = replies.shift() ?? [];
+      const next = replies.shift() ?? [];
+      const reply = typeof next === "function" ? next() : next;
       if (reply instanceof Error) throw reply;
       if (reply === "hang") return new Promise((_, stop) => signal.addEventListener("abort", () => stop(new Error("Stopped"))));
       for (const [name, args] of reply) onEvent({ type: "call", call: { id: `c${++ids}`, name, args: JSON.stringify(args) } });
@@ -31,7 +34,7 @@ function setup(replies: Reply[], picked?: () => string | undefined) {
     show: ({ view }) => ({ ok: true, said: `showing ${view}` }),
     isRoom: () => false,
     view: () => "the plan, 2D",
-    ...(picked ? { picked } : {}),
+    ...(picked ? { picked: () => { const now = picked(); return now === undefined ? undefined : { id: now, now: () => now }; } } : {}),
     file: async (action) => `did ${action}`,
     onState: () => {},
     onReport: (report) => reports.push(report),
@@ -42,7 +45,7 @@ function setup(replies: Reply[], picked?: () => string | undefined) {
     do await new Promise((done) => setTimeout(done, 5)); while (!builder.settled);
     await new Promise((done) => setTimeout(done, 5));
   };
-  const say = (text: string): void => transcript.type(text, performance.now());
+  const say = (text: string): void => transcript.enter(text, performance.now());
   return { store, transcript, builder, requests, reports, errors, settle, say };
 }
 
@@ -93,7 +96,7 @@ test("the person stops a step, and the next words are heard", async () => {
   say("a castle");
   await new Promise((done) => setTimeout(done, 10));
   assert.ok(builder.busy);
-  transcript.type("wait, just a living room", performance.now());
+  transcript.enter("wait, just a living room", performance.now());
   await settle();
   assert.equal(requests.length, 2);
   assert.equal(reports.length, 2);
@@ -156,13 +159,18 @@ test("what is moved by hand while the model writes stays, and the model is told"
 
 test("the model is told what is selected, also when it changes while it works, and what \"this\" was when it was said", async () => {
   let selected: string | undefined = "/plan:House/room:Living (the living room)";
-  let went = false;
-  const { requests, settle, say } = setup([[["change_plan", { patch: LIVING }], ["change_plan", { patch: sofa(3000) }]], [["change_plan", { patch: sofa(500) }]], []], () => {
-    // Read once at the start of the step: then they click the sofa and go on talking.
-    if (!went) { went = true; selected = "/plan:House/room:Living/sofa (the sofa)"; say("and turn this one round to the window please"); return "/plan:House/room:Living (the living room)"; }
-    return selected;
-  });
+  const { requests, settle, say } = setup([
+    () => {
+      // Then they click the sofa and go on talking.
+      selected = "/plan:House/room:Living/sofa (the sofa)";
+      say("and turn this one round to the window please");
+      return [["change_plan", { patch: LIVING }], ["change_plan", { patch: sofa(3000) }]];
+    },
+    [["change_plan", { patch: sofa(500) }]], []
+  ], () => selected);
   say("put a sofa in this one");
+  // Selected after it was said, and before the model is asked: not what was meant.
+  selected = "/plan:House/room:Bath (the bathroom)";
   await settle();
   const asked = (index: number): string => requests[index]!.messages.findLast(({ role }) => role === "user")!.content!;
   assert.match(asked(0), /^SELECTED: \/plan:House\/room:Living \(the living room\)$/m);
@@ -173,6 +181,25 @@ test("the model is told what is selected, also when it changes while it works, a
   const last = asked(requests.length - 1);
   assert.doesNotMatch(last, /^SELECTED/m);
   assert.match(last, /\(selected: \/plan:House\/room:Living\) ->/);
+});
+
+test("two things clicked while the words come are each told with their words, and one clicked just after them counts", async () => {
+  let selected: string | undefined;
+  const { transcript, requests, settle } = setup([[], []], () => selected);
+  const now = (): number => performance.now();
+  transcript.add("person", "make this", now());
+  selected = "/plan:House/room:Living/window (the window)";
+  transcript.add("person", " wider", now());
+  selected = "/plan:House/room:Living/sofa (the sofa)";
+  transcript.add("person", " and remove this", now());
+  await settle();
+  const asked = (): string => requests.at(-1)!.messages.at(-1)!.content!;
+  assert.match(asked(), /^SELECTED while they said "wider": .*\(the window\)\nSELECTED while they said "and remove this": .*\(the sofa\)$/m);
+  selected = undefined;
+  transcript.add("person", " now remove this", now());
+  selected = "/plan:House/room:Living/tv_stand (the TV stand)";
+  await settle();
+  assert.match(asked(), /^SELECTED: .*\(the TV stand\)$/m);
 });
 
 test("a home that is half described is not said to lack a bathroom or a place to eat, whichever room the open kitchen is written in", async () => {

@@ -9,21 +9,12 @@ import { renderSvg } from "@plandl/svg";
 import type { ViewerHandle } from "@plandl/viewer";
 import { describeChanges, named, roomName, sizeOf } from "../engine/describe.ts";
 import { centreOf, endsOf, houses, lineAt, moveLine, moveTo, placedIn, read, resizeWindow, spacesIn } from "../engine/hand.ts";
-import type { End, House, Move, Point } from "../engine/hand.ts";
+import type { Move, Point } from "../engine/hand.ts";
 import { middleOf, moveLand, moveOutdoor, outdoors } from "../engine/hand-plot.ts";
-import type { PlanStore } from "../engine/plan.ts";
-
-/** What is moved, in a form that still finds it once the plan has changed. */
-type Held =
-  | { kind: "placed"; house: string; keys: string[] }
-  /** One end of a window, which makes it wider or narrower. */
-  | { kind: "end"; house: string; keys: string[]; end: End }
-  /** Selected, and never moved: a press on it moves the drawing. */
-  | { kind: "room"; house: string; keys: string[] }
-  | { kind: "line"; house: string; axis: "x" | "y"; index: number }
-  | { kind: "outdoor"; keys: string[] }
-  | { kind: "edge"; index: number }
-  | { kind: "corner"; index: number };
+import type { Picked } from "../engine/builder.ts";
+import type { Cause, PlanStore } from "../engine/plan.ts";
+import { fromSegment, idOf, same, Selection } from "../engine/select.ts";
+import type { Held } from "../engine/select.ts";
 
 interface Thing {
   held: Held;
@@ -71,6 +62,10 @@ export interface EditorHost {
   moved(what: string, step: number): void;
   /** What is selected now, in plain words. */
   selected(name: string | undefined): void;
+  /** What to point out in the 3D model: the selected thing, there or in a changed plan. */
+  pointOut(held: Held | undefined): void;
+  /** Where the thing being dragged is on the screen, or nothing any more. */
+  held(box: DOMRect | undefined): void;
 }
 
 const NEAR = 6;
@@ -79,10 +74,8 @@ const HANDLE = 13;
 const SVG = "http://www.w3.org/2000/svg";
 
 const metres = (length: number): string => `${(Math.round(length / 10) / 100).toFixed(2)} m`;
-const idOf = (house: House): string => `${house.key} ${house.placement?.name ?? ""}`;
 /** What is selected by a press on it: an end of a window is the window. */
 const whole = (held: Held): Held => (held.kind === "end" ? { kind: "placed", house: held.house, keys: held.keys } : held);
-const same = (a: Held | undefined, b: Held | undefined): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 function inside(outline: readonly Point[], { x, y }: Point): boolean {
   let within = false;
@@ -91,12 +84,6 @@ function inside(outline: readonly Point[], { x, y }: Point): boolean {
     if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) within = !within;
   }
   return within;
-}
-
-function fromSegment(a: Point, b: Point, { x, y }: Point): number {
-  const length = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
-  const share = length === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y)) / length));
-  return Math.hypot(x - a.x - share * (b.x - a.x), y - a.y - share * (b.y - a.y));
 }
 
 const size = (outline: readonly Point[]): number => Math.abs(outline.reduce((sum, a, index) => {
@@ -110,7 +97,7 @@ export class Editor {
   private readonly marks: SVGSVGElement;
   private readonly tag: HTMLElement;
   private over: Held | undefined;
-  private chosen: Held | undefined;
+  private readonly selection = new Selection();
   private drag: Drag | undefined;
   /** A press the viewer may move the drawing with. Let go of where it was, it selects the room there, or nothing. */
   private tap: { held: Held | undefined; from: Point } | undefined;
@@ -119,6 +106,8 @@ export class Editor {
   private things: { plan: ResolvedPlan; all: Thing[] } | undefined;
   private frames = new WeakMap<SVGSVGElement, Point | undefined>();
   private shown = "";
+  private wasHeld = false;
+  private pointedOut: { held: Held | undefined; plan: ResolvedPlan | undefined } | undefined;
 
   constructor(box: HTMLElement, host: EditorHost) {
     this.box = box;
@@ -153,23 +142,45 @@ export class Editor {
     return this.drag?.started ?? false;
   }
 
-  /** What the person has selected or is holding, for the model: the keys to it, what it is, and how it is now. */
-  picked(): string | undefined {
+  private get chosen(): Held | undefined {
+    return this.selection.held;
+  }
+
+  private set chosen(held: Held | undefined) {
+    this.selection.choose(held, this.host.store.plan, this.host.store.json);
+  }
+
+  /** What was clicked in another view, or nothing. */
+  select(held: Held | undefined): void {
+    if (this.drag) return;
+    this.chosen = held && this.find(held) ? held : undefined;
+    this.draw();
+  }
+
+  /** What the person has selected or is holding, for the model. */
+  picked(): Picked | undefined {
     const held = this.drag?.started ? this.drag.held : this.chosen;
-    if (!held || !this.find(held)) return undefined;
+    return held && this.find(held) ? { id: JSON.stringify(whole(held)), now: () => this.describe(held) } : undefined;
+  }
+
+  /** The keys to a thing, what it is, and how it is now. */
+  private describe(held: Held): string | undefined {
+    if (!this.find(held)) return undefined;
     const { plan, json } = this.host.store;
     const house = "house" in held && plan ? houses(plan, json).find((one) => idOf(one) === held.house) : undefined;
     const pointer = "keys" in held ? `/${held.keys.join("/")}` : held.kind === "line" ? `/${house?.key}/grid ${held.axis} line ${held.index}` : `/plot ${held.kind} ${held.index + 1}`;
     const now = held.kind === "line" ? `, at ${house && lineAt(house.plan, held)} mm` : held.kind === "room" || !("keys" in held) ? "" : `, now ${JSON.stringify(read(json, held.keys))}`;
     const size = held.kind === "room" && sizeOf(plan, held.keys.at(-1)!.replace(/^\w+:/, ""));
-    return `${pointer} (${this.nameOf(held)}${size ? `, ${size}` : ""})${now}${this.drag?.started ? `, being ${held.kind === "end" ? "resized" : "moved"} right now` : ""}`;
+    return `${pointer} (${this.nameOf(held)}${size ? `, ${size}` : ""})${now}${this.drag?.started && same(this.drag.held, held) ? `, being ${held.kind === "end" ? "resized" : "moved"} right now` : ""}`;
   }
 
-  /** The plan changed under it, by the model or by undo. */
-  changed(): void {
+  /** The plan changed under it, by the model or by undo, or is another one. */
+  changed(cause: Cause): void {
+    const { plan, json } = this.host.store;
     this.things = undefined;
+    if (cause === "other") this.chosen = undefined;
     if (this.drag?.started) this.preview();
-    else if (this.chosen && !this.find(this.chosen)) this.chosen = undefined;
+    else this.selection.follow(plan, json, (held) => this.find(held) !== undefined, cause === "history");
     this.draw();
   }
 
@@ -363,7 +374,7 @@ export class Editor {
     // Not the viewer's to move the drawing with.
     event.preventDefault();
     event.stopPropagation();
-    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body && !document.activeElement.matches("textarea")) document.activeElement.blur();
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
     this.box.setPointerCapture(event.pointerId);
     const { thing, panel, point } = found;
     const svg = this.sheet!;
@@ -605,11 +616,18 @@ export class Editor {
       this.name = name;
       this.host.selected(name);
     }
+    const { plan: stored } = this.host.store;
+    if (!held && (!this.pointedOut || this.pointedOut.plan !== stored || !same(this.pointedOut.held, chosen))) {
+      this.pointedOut = { held: chosen, plan: stored };
+      this.host.pointOut(chosen);
+    }
     const markup = marks.join("");
     if (markup !== this.shown) {
       this.shown = markup;
       this.marks.innerHTML = markup;
     }
+    if (held || this.wasHeld) this.host.held(held && this.marks.querySelector(".held")?.getBoundingClientRect());
+    this.wasHeld = held !== undefined;
     this.tag.hidden = tag === "";
     if (tag !== "" && place) {
       this.tag.textContent = tag;

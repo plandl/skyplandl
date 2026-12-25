@@ -7,7 +7,7 @@ export interface Pending {
   /** When the first and the last of the words came, ms. */
   since: number;
   at: number;
-  typed: boolean;
+  whole: boolean;
 }
 
 /** The words end where a clause does. */
@@ -30,8 +30,8 @@ export const PACE = {
 /** How long to wait from `now` before acting on the words, ms: 0 is now, undefined when there are none. */
 export function waitFor(pending: Pending, now: number): number | undefined {
   if (pending.words === 0) return undefined;
-  // Typed words are complete.
-  if (pending.typed) return 0;
+  // A line that came at once is complete.
+  if (pending.whole) return 0;
   const unfinished = UNFINISHED.test(pending.text);
   const clause = CLAUSE_END.test(pending.text);
   const quiet = unfinished ? PACE.afterUnfinished : clause && pending.words >= 3 ? PACE.afterClause : PACE.afterWords;

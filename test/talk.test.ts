@@ -5,7 +5,7 @@ import { interrupts, quickOrder } from "../src/engine/quick.ts";
 import { Transcript } from "../src/engine/transcript.ts";
 import { VoiceLink } from "../src/engine/voice-link.ts";
 
-const pending = (text: string, since: number, at: number) => ({ text, words: text.split(" ").length, since, at, typed: false });
+const pending = (text: string, since: number, at: number) => ({ text, words: text.split(" ").length, since, at, whole: false });
 
 test("a clause is acted on soon, words that go on later, and long speech without waiting for quiet", () => {
   assert.equal(waitFor(pending("a kitchen on the right,", 0, 1000), 1000), PACE.afterClause);

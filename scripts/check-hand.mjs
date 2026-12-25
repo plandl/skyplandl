@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { launch, sleep } from "./drive.mjs";
+import { HAND } from "./hand.mjs";
 
 const folder = process.argv.find((argument) => argument.startsWith("--pictures="))?.split("=")[1];
 if (folder) mkdirSync(folder, { recursive: true });
@@ -13,12 +14,7 @@ const picture = async (name) => { if (folder) writeFileSync(`${folder}/${name}.p
 const json = (path) => app.evaluate(`${path.split(" ").reduce((at, key) => `${at}[${JSON.stringify(key)}]`, "skyplandl.store.json")}`);
 
 try {
-  // A made-up pointer cannot be captured, so its events are sent to the drawing itself. `hand` finds a thing by what it is.
-  await app.evaluate(`(HTMLElement.prototype.setPointerCapture = () => {}, window.hand = {
-    event(type, x, y, buttons) { const target = document.elementFromPoint(x, y)?.closest('#plan') ? document.querySelector('.plandl-drawing > svg') : document.querySelector('.plandl-drawing > svg'); target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons, pointerId: 1, isPrimary: true, pointerType: 'mouse' })); },
-    spot(test) { const e = skyplandl.editor; const thing = e.all().find(test); const panel = e.panels(e.plan)[0]; if (thing.handle) return e.handleAt(thing, panel); if (thing.shape.length === 2) { const [a, b] = thing.shape; return panel.out({ x: a.x + (b.x - a.x) * 0.07, y: a.y + (b.y - a.y) * 0.07 }); } return panel.out(thing.at); },
-    pixels(mm) { const e = skyplandl.editor; return mm * e.panels(e.plan)[0].scale; }
-  }, true)`);
+  await app.evaluate(HAND);
   const find = (what) => app.evaluate(`window.hand.spot((one) => ${what})`);
   const pixels = (mm) => app.evaluate(`window.hand.pixels(${mm})`);
   /** Drags in steps, a frame or more apart; `during` runs with the thing still held. */
@@ -70,17 +66,17 @@ try {
   const press = async ({ x, y }) => { await app.evaluate(`(hand.event('pointermove', ${x}, ${y}, 0), hand.event('pointerdown', ${x}, ${y}, 1), hand.event('pointerup', ${x}, ${y}, 0), true)`); await sleep(40); };
   assert.equal(await app.evaluate(chip), "Window in the living room", "what was resized is selected");
   await press(await find(end("high")));
-  assert.match(await app.evaluate("skyplandl.editor.picked()"), /^\/plan:House\/room:Living\/window \(the window in the living room\), now \{.*"width":2500/);
+  assert.match(await app.evaluate("skyplandl.editor.picked()?.now()"), /^\/plan:House\/room:Living\/window \(the window in the living room\), now \{.*"width":2500/);
   await picture("window-selected");
   await press(await find("one.held.kind === 'room' && one.held.keys.at(-1) === 'room:Kitchen'"));
   assert.equal(await app.evaluate(chip), "Kitchen");
-  assert.match(await app.evaluate("skyplandl.editor.picked()"), /^\/plan:House\/room:Kitchen \(the kitchen, 2\.9 by 3\.9 metres\)$/);
+  assert.match(await app.evaluate("skyplandl.editor.picked()?.now()"), /^\/plan:House\/room:Kitchen \(the kitchen, 2\.9 by 3\.9 metres\)$/);
   await picture("room-selected");
   await press(await find("one.held.kind === 'line' && one.held.axis === 'x' && one.held.index === 1"));
   assert.equal(await app.evaluate(chip), "Wall between the living room and the kitchen");
   await app.evaluate("(document.getElementById('unselect').click(), true)");
   assert.equal(await app.evaluate(chip), "");
-  assert.equal(await app.evaluate("skyplandl.editor.picked()"), undefined);
+  assert.equal(await app.evaluate("skyplandl.editor.picked()?.now()"), undefined);
 
   await drag(keys("tree:1"), 1000, -1000);
   assert.deepEqual((await json("plot:Plot tree:1")).at, [4000, 19000]);
@@ -96,7 +92,7 @@ try {
     assert.deepEqual(await app.evaluate("skyplandl.store.apply({ grid: { lines_x: [5000, 9000] } }).errors"), []);
     await sleep(60);
     assert.deepEqual(await json("plan:House grid lines_x"), [5000, 9000], "not let go of yet");
-    assert.match(await app.evaluate("skyplandl.editor.picked()"), /being moved right now/);
+    assert.match(await app.evaluate("skyplandl.editor.picked()?.now()"), /being moved right now/);
   });
   assert.deepEqual(await json("plan:House grid lines_x"), [5300, 9000], "both");
   assert.deepEqual(await app.evaluate("skyplandl.store.apply({ grid: { lines_x: [5000, 9500] } }).kept"), ["/plan:House/grid/lines_x"]);

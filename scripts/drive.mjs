@@ -66,6 +66,7 @@ export async function launch(flags = [], { app = process.env.SKYPLANDL_APP ?? AP
     until,
     problems: () => evaluate("window.problems"),
     get output() { return output; },
+    size: (width, height) => ask({ size: [width, height] }),
     picture: async () => Buffer.from(await ask({}), "base64"),
     /** Takes the window off the screen; its page runs on. */
     hide: () => ask({ hide: true }),

@@ -67,7 +67,7 @@ try {
   await app.evaluate(recorded(data));
   await app.evaluate("document.getElementById('mic').click()");
   // Long enough to answer macOS, which may ask whether this build may use the key.
-  await app.until("document.documentElement.dataset.voice === 'listening' || document.querySelector('#status.problem') !== null", 90_000);
+  await app.until("document.documentElement.dataset.voice === 'listening' || !document.getElementById('problem').hidden", 90_000);
   const start = Date.now();
   let shots = 0;
   while (Date.now() - start < 150_000) {

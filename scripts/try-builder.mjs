@@ -37,7 +37,7 @@ try {
     await app.until("skyplandl.builder.settled", 40_000);
     await sleep(900);
     writeFileSync(join(folder, `${index}.png`), await app.picture());
-    const { cost, problem } = await app.evaluate("({ cost: Number(document.getElementById('cost').textContent.slice(1)) || 0, problem: document.querySelector('#status.problem')?.textContent })");
+    const { cost, problem } = await app.evaluate("({ cost: Number(document.getElementById('cost').textContent.slice(1)) || 0, problem: document.getElementById('problem-text')?.textContent })");
     if (cost >= limit || problem) { console.log(`Stopped: $${cost}${problem ? `, ${problem}` : ""}`); break; }
   }
   const log = await app.evaluate(`({

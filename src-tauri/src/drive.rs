@@ -1,11 +1,12 @@
 //! For the tests (scripts/drive.mjs), with the feature "drive" only: the app connects to a test on this computer
-//! and runs what it is sent in the window, takes a picture of it, or hides it. WebKit has no debugging port for this.
+//! and runs what it is sent in the window, gives the window another size, hides it, or takes a picture of it. WebKit has
+//! no debugging port for this.
 
 use std::sync::Mutex;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use tauri::WebviewWindow;
+use tauri::{LogicalSize, WebviewWindow};
 use tokio::sync::oneshot;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
@@ -16,10 +17,11 @@ pub fn start(window: WebviewWindow) {
         let (mut socket, _) = connect_async(format!("ws://127.0.0.1:{port}")).await.expect("the test listens");
         while let Some(Ok(Message::Text(text))) = socket.next().await {
             let asked: Value = serde_json::from_str(&text).expect("the test sends JSON");
-            let answer = match asked["js"].as_str() {
-                Some(js) => evaluate(&window, js).await,
-                None if asked["hide"] == true => window.hide().ok().map(|()| String::new()),
-                None => picture(&window).await,
+            let answer = match (asked["js"].as_str(), asked["size"][0].as_f64(), asked["size"][1].as_f64()) {
+                (Some(js), ..) => evaluate(&window, js).await,
+                (_, Some(width), Some(height)) => window.set_size(LogicalSize::new(width, height)).ok().map(|()| String::new()),
+                _ if asked["hide"] == true => window.hide().ok().map(|()| String::new()),
+                _ => picture(&window).await,
             };
             let answer = json!({ "id": asked["id"], "answer": answer.unwrap_or_default() });
             if socket.send(Message::text(answer.to_string())).await.is_err() {
