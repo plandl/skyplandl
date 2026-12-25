@@ -57,6 +57,8 @@ THE LAND
   "bench:1", "table:1", "lounger:1" and "barbecue:1" take "at" and "width", or stand along a fence, a path or a house:
   "wall":"edge3" or "House.left" with "offset", "padding" and "width".
   "pool:Pool":{"width":8000,"depth":4000,"at":[9000,17000]}, "carport:Cars":{"width":3500,"depth":6000,"at":[15000,1000]}.
+  A carport parks two cars by itself when it is at least 5500 across its entrance side and 5500 deep. Its roof is flat;
+  "roof":{"type":"hip"} in it, or gable or shed, gives it another.
 - The "wide" of the land is its x and the "deep" or "long" its y. Read the sections gardens and sites for more than this.
 - An older file has a "plan:…" alone and no land. Leave it so unless the person asks for a garden or a plot.
 
