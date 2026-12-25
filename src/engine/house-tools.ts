@@ -3,7 +3,7 @@
 
 import { list, named, optionWords, spoken } from "./describe.ts";
 import { housesOf } from "./house.ts";
-import { houseInWords } from "./houses.ts";
+import { houseInWords, inThisLanguage } from "./houses.ts";
 import type { Houses, Land } from "./houses.ts";
 import { placeHouse, SIDES } from "./place.ts";
 import type { Placement, Wishes } from "./place.ts";
@@ -48,7 +48,7 @@ export function placeAsAsked(args: Json, houses: Houses, store: PlanStore): Plac
   if (!house && !wishes.quarters && !wishes.mirror && !wishes.front && !wishes.living && Object.keys(wishes.options ?? {}).length === 0) return wrong("Give an id, or what to change in the house that is there.");
   const before = store.plan;
   const stood = before !== undefined && housesOf(before).some(({ plan }) => plan.rooms.length > 0);
-  const result = placeHouse(store.json, before, wishes, house?.plandl);
+  const result = placeHouse(store.json, before, wishes, house && inThisLanguage(house.plandl));
   if (!result.ok) return wrong(result.why);
   const { street, front: door } = result;
   const same = !house && !result.turn.quarters && !result.turn.mirror && result.switched.length === 0;

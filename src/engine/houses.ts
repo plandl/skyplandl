@@ -1,6 +1,8 @@
 // A file of ready-made house plans, and a faceted search in it: filters go in, and out come how many houses match, how
 // many have each other property and size, and the best few in a line each. The plans themselves never go to the model.
 
+import { formatPlan } from "@plandl/core";
+import { convertPlan } from "./convert-plan.ts";
 import { isObject } from "./plan.ts";
 import type { Json } from "./plan.ts";
 
@@ -56,6 +58,12 @@ export const planOf = (plandl: Json): Json | undefined => {
   const key = Object.keys(plandl).find((one) => one.startsWith("plan:"));
   return key !== undefined && isObject(plandl[key]) ? plandl[key] : undefined;
 };
+
+/** The plan of a house in the language as it is: a person's own file may be from before. It takes a moment, so only one that is placed is looked at. */
+export function inThisLanguage(plandl: Json): Json {
+  const now = convertPlan(formatPlan(plandl));
+  return now === undefined ? plandl : (JSON.parse(now) as Json);
+}
 
 function housePlan(entry: unknown): HousePlan | undefined {
   if (!isObject(entry) || !isObject(entry.properties) || !isObject(entry.plandl)) return undefined;

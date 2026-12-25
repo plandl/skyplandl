@@ -2,6 +2,7 @@
 // the voice (src/voice), the viewer and the app (tauri.ts).
 
 import { resolveSource } from "@plandl/core";
+import { convertPlan } from "../engine/convert-plan.ts";
 import { renderSvg } from "@plandl/svg";
 import { mountViewer } from "@plandl/viewer";
 import { play } from "../demo/player.ts";
@@ -86,6 +87,8 @@ model3d.clicked = (hit) => editor.select(store.plan && heldAt(hit, store.plan, s
 
 const costs = { voice: 0, builder: 0 };
 let path: string | undefined;
+/** The file at `path` is in an older form of the language than the plan: it is not written over. */
+let older = false;
 let problem: string | undefined;
 /** The problem is the voice's own: the button offers to try again. */
 let voiceFailed = false;
@@ -218,18 +221,24 @@ function opened({ path: from, text: source, problem: wrong }: FileResult): strin
   if (!result.ok) return trouble(`This plan cannot be opened: ${result.message}`);
   solved();
   path = from;
+  older = result.converted;
   void viewer.apply({ mode: "2d" });
   showDocument();
   showState();
-  return `opened ${fileName(from)}`;
+  if (!older) return `opened ${fileName(from)}`;
+  const told = `opened ${titleOf(from)} from an older PlanDL: the file stays as it is, and saving makes a new one`;
+  captions.report([told], [], performance.now());
+  announce(told);
+  return told;
 }
 
 async function save(as: boolean): Promise<string> {
   const { text: source } = store;
-  const saved = await sky.files.save(source, as ? undefined : path, planName());
+  const saved = await sky.files.save(source, as || older ? undefined : path, older ? `${titleOf(path!)} (updated)` : planName());
   if (saved.problem) return trouble(saved.problem);
   if (!saved.path) return "it was not saved";
   path = saved.path;
+  older = false;
   store.saved(source);
   showDocument();
   return `saved as ${fileName(path)}`;
@@ -249,6 +258,7 @@ function clear(): void {
   deeds.length = 0;
   captions.clear();
   path = undefined;
+  older = false;
   solved();
   showCaptions();
   showDocument();
@@ -382,7 +392,7 @@ async function showRecent(): Promise<void> {
     if (!from || !source) return [];
     let svg: string;
     try {
-      const { plan } = resolveSource(source);
+      const { plan } = resolveSource(convertPlan(source) ?? source);
       svg = renderSvg(plan, { labels: false });
     } catch {
       return [];
