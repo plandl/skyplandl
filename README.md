@@ -155,6 +155,7 @@ npm run check:hand   # moving things by hand, also while the plan is being chang
 npm run check:select # selecting by a click, in 2D, in 3D and on a walk
 npm run check:motion # changes in motion: they end as the plan is, whatever comes meanwhile
 npm run check:models # choosing the model that draws, with a stand-in for OpenRouter
+npm run check:files  # a plan saved before PlanDL 0.15: it opens, and its file stays as it was
 npm run check:voice  # recorded speech through the microphone's way to a stand-in for OpenRouter (macOS)
 ```
 

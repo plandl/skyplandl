@@ -7,23 +7,8 @@ import { readHouses } from "../src/engine/houses.ts";
 import { PlanStore } from "../src/engine/plan.ts";
 import type { Json } from "../src/engine/plan.ts";
 import { entry } from "./houses.ts";
+import { OLD } from "./old.ts";
 
-/** As SkyPlanDL saved one, without errors, with PlanDL 0.13.1: storeys in order, a pool's size, a round shower, and a door slid along its wall by hand. */
-const OLD: Json = {
-  version: "1.0",
-  "plan:House": {
-    grid: { lines_x: [5000, 8000], lines_y: [4000] },
-    "storey:Cellar": { basement: true, height: 2400, "room:Store": { type: "storage", x: [0, 1], y: [0, 1] } },
-    "storey:Ground": {
-      height: 2700,
-      "room:main": { type: "living", x: [0, 1], y: [0, 1], window: { wall: "bottom", offset: 1500, width: 2000 } },
-      "room:Bath": { type: "bathroom", x: [1, 2], y: [0, 1], shower: { wall: "top", offset: 0, width: 900, depth: 900, quadrant: "start" } },
-      "door:Main-Bath": { width: 800, wall: "Bath.left", offset: 2150 },
-      "door:outside-Main": { between: ["outside", "main"], side: "left", width: 1000 }
-    }
-  },
-  "plot:Plot": { points: [[0, 0], [20000, 0], [20000, 24000], [0, 24000]], "building:House": { plan: "House", at: [5000, 7000] }, "pool:Pool": { size: [8000, 4000], at: [9000, 17000] } }
-};
 const at = (json: Json, ...keys: string[]): Json => keys.reduce<Json>((object, key) => object[key] as Json, json);
 
 test("a plan saved before the language was final opens, says so, and goes on like any other", () => {
