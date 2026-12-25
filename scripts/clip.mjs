@@ -1,5 +1,5 @@
 // Records the demo as the README's clip, docs/demo.webp. Needs ffmpeg and img2webp.
-//   npm run build:drive && node scripts/clip.mjs
+//   npm run clip
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
