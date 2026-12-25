@@ -1,5 +1,5 @@
 //! For the tests (scripts/drive.mjs), with the feature "drive" only: the app connects to a test on this computer
-//! and runs what it is sent in the window, or takes a picture of it. WebKit has no debugging port for this.
+//! and runs what it is sent in the window, takes a picture of it, or hides it. WebKit has no debugging port for this.
 
 use std::sync::Mutex;
 
@@ -18,6 +18,7 @@ pub fn start(window: WebviewWindow) {
             let asked: Value = serde_json::from_str(&text).expect("the test sends JSON");
             let answer = match asked["js"].as_str() {
                 Some(js) => evaluate(&window, js).await,
+                None if asked["hide"] == true => window.hide().ok().map(|()| String::new()),
                 None => picture(&window).await,
             };
             let answer = json!({ "id": asked["id"], "answer": answer.unwrap_or_default() });

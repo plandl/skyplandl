@@ -27,6 +27,8 @@ export interface ViewCommand {
 export interface DirectorOptions {
   /** Waits, unless the signal is aborted. */
   sleep?: (ms: number) => Promise<void>;
+  /** The clock, ms. */
+  now?: () => number;
   /** A tour has come into a room. */
   onRoom?: (name: string) => void;
   onTourEnd?: () => void;
@@ -44,6 +46,7 @@ export class Director {
   private readonly viewer: Viewer;
   private readonly options: DirectorOptions;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly now: () => number;
   private places: Places | undefined;
   private plan: ResolvedPlan | undefined;
   /** Counts the walks: a newer one stops the older. */
@@ -54,6 +57,7 @@ export class Director {
     this.viewer = viewer;
     this.options = options;
     this.sleep = options.sleep ?? asleep;
+    this.now = options.now ?? (() => performance.now());
   }
 
   private find(): Places | undefined {
@@ -167,11 +171,11 @@ export class Director {
     for (const spot of spots) {
       if (walk !== this.walk) return false;
       await this.viewer.walkIn(spot);
-      for (let waited = 0; waited < FLIGHT_LIMIT; waited += 50) {
+      // By the clock: a system that saves power may make each sleep last a second.
+      for (const began = this.now(); this.now() - began < FLIGHT_LIMIT; await this.sleep(50)) {
         const at = this.standing();
         if (walk !== this.walk) return false;
-        if (at && at.storey === spot.storey && Math.hypot(at.x - spot.x, at.y - spot.y) < NEAR && waited >= 1000) break;
-        await this.sleep(50);
+        if (at && at.storey === spot.storey && Math.hypot(at.x - spot.x, at.y - spot.y) < NEAR && this.now() - began >= 1000) break;
       }
     }
     return walk === this.walk;
