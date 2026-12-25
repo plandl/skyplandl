@@ -36,10 +36,10 @@
     "check:voice": "node scripts/check-voice.mjs"
   },
   "devDependencies": {
-    "@plandl/3d": "^0.15.0",
-    "@plandl/core": "^0.15.0",
-    "@plandl/svg": "^0.15.0",
-    "@plandl/viewer": "^0.15.0",
+    "@plandl/3d": "^0.15.1",
+    "@plandl/core": "^0.15.1",
+    "@plandl/svg": "^0.15.1",
+    "@plandl/viewer": "^0.15.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.12",
