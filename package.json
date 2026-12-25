@@ -30,6 +30,7 @@
     "check:window": "node scripts/check-window.mjs",
     "check:motion": "node scripts/check-motion.mjs",
     "check:models": "node scripts/check-models.mjs",
+    "check:files": "node scripts/check-files.mjs",
     "check:houses": "node scripts/check-houses.mjs",
     "check:voice": "node scripts/check-voice.mjs"
   },
