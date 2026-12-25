@@ -1,11 +1,13 @@
 // What is looked at: the plan, the model, a walk through it. It keeps a walk where it is while the plan changes round it.
 
 import type { ResolvedPlan } from "@plandl/core";
-import type { PlanViewState } from "@plandl/viewer";
+import type { PlanViewState, SunView } from "@plandl/viewer";
 import { spoken } from "./describe.ts";
 import { housesOf } from "./house.ts";
 import { Places } from "./places.ts";
 import type { Spot } from "./places.ts";
+import { momentOf, sunWords } from "./season.ts";
+import type { Asked, Hour } from "./season.ts";
 
 /** The part of @plandl/viewer's handle used here, so that a test can stand in for it. */
 export interface Viewer {
@@ -13,6 +15,8 @@ export interface Viewer {
   apply(state: Partial<PlanViewState>): Promise<void>;
   setSource(source: string): void;
   walkIn(spot: Spot): Promise<void>;
+  /** Opens the Sun panel, if it is not open, with the place and the north it keeps, and gives what it shows. */
+  openSun(): SunView;
 }
 
 export const VIEWS = ["plan", "3d", "outside", "walk", "tour", "stop_tour"] as const;
@@ -22,6 +26,16 @@ export interface ViewCommand {
   view: View;
   room?: string;
   storey?: string;
+}
+
+/** What came of an order to show something. */
+export interface Shown {
+  ok: boolean;
+  said: string;
+  /** What the person might wonder at. */
+  note?: string;
+  /** Resolves when it is seen. */
+  done: Promise<void>;
 }
 
 export interface DirectorOptions {
@@ -52,6 +66,13 @@ export class Director {
   /** Counts the walks: a newer one stops the older. */
   private walk = 0;
   touring = false;
+  /**
+   * What there was before another day or hour was asked for: the Sun panel, open or not, and whether the view was taken
+   * from the plan to the house for it.
+   */
+  private before: { sun: SunView; open: boolean; fromPlan: boolean } | undefined;
+  /** The hour asked for that goes by the sun, and the time it was. */
+  private hour: { hour: Hour; minutes: number } | undefined;
 
   constructor(viewer: Viewer, options: DirectorOptions = {}) {
     this.viewer = viewer;
@@ -77,13 +98,14 @@ export class Director {
 
   /** What is on the screen, for the model. */
   describe(): string {
-    const { mode, look } = this.viewer.state();
+    const { mode, look, sun } = this.viewer.state();
     const at = this.standing();
+    const light = sun ? `; the sun and the season of ${sunWords(sun)}` : "";
     if (at) {
       const room = this.find()?.at(at.x, at.y, at.storey);
-      return `walking ${room ? `in ${room.name}` : "outside"}${this.touring ? ", on a tour" : ""}`;
+      return `walking ${room ? `in ${room.name}` : "outside"}${this.touring ? ", on a tour" : ""}${light}`;
     }
-    return mode === "2d" ? "the plan, 2D" : look === "outside" ? "the 3D model from outside" : "the 3D model from above, roofs off";
+    return `${mode === "2d" ? "the plan, 2D" : look === "outside" ? "the 3D model from outside" : "the 3D model from above, roofs off"}${light}`;
   }
 
   /**
@@ -120,7 +142,59 @@ export class Director {
     this.stop();
     this.plan = undefined;
     this.places = undefined;
+    await this.begin();
+  }
+
+  /** Another plan is looked at from the start: drawn, and not in the season asked for the last one. */
+  async begin(): Promise<void> {
+    if (this.before && this.viewer.state().sun) void this.lightBack(this.before);
+    this.before = undefined;
     await this.viewer.apply({ mode: "2d" });
+  }
+
+  /** Whether another day or hour was asked for, and is still shown. */
+  get lit(): boolean {
+    return this.before !== undefined && this.viewer.state().sun !== undefined;
+  }
+
+  /**
+   * Shows the house on another day or at another hour. It is a way of looking, as the views are: nothing in the plan
+   * changes. A season is seen in the garden, so from the drawing the view goes outside; elsewhere it stays.
+   */
+  light(asked: Asked): Shown {
+    if (!this.plan) return { ok: false, said: "there is no plan yet to show", done: Promise.resolve() };
+    const { mode, sun: open } = this.viewer.state();
+    const held = this.viewer.openSun();
+    // Moved in the panel since, the time is the person's own.
+    const hour = open && this.hour?.minutes === held.minutes ? this.hour.hour : undefined;
+    const moment = momentOf(asked, held, open !== undefined, this.plan, hour);
+    if (!open || !this.before) this.before = { sun: held, open: open !== undefined, fromPlan: false };
+    this.hour = moment.hour && { hour: moment.hour, minutes: moment.sun.minutes };
+    const outside = mode === "2d";
+    if (outside) this.before.fromPlan = true;
+    const done = this.viewer.apply({ sun: moment.sun, ...(outside ? { mode: "3d", look: "outside" } : {}) });
+    return { ok: true, said: moment.said, ...(moment.note ? { note: moment.note } : {}), done };
+  }
+
+  /** Back to how it was before that. */
+  unlight(): Shown {
+    const { sun, mode, look } = this.viewer.state();
+    const { before } = this;
+    this.before = undefined;
+    if (!sun) return { ok: true, said: "it is shown as usual", done: Promise.resolve() };
+    const toPlan = before?.fromPlan && mode === "3d" && look === "outside" && !this.walking && !this.touring;
+    let done = this.lightBack(before);
+    if (toPlan) done = this.viewer.apply({ mode: "2d" });
+    return { ok: true, said: toPlan ? "back to the plan as it was shown before" : "back to the usual light", done };
+  }
+
+  /** The day and the hour there were; the place and the north stay as they are now. */
+  private lightBack(before: { sun: SunView; open: boolean } | undefined): Promise<void> {
+    const { sun } = this.viewer.state();
+    this.hour = undefined;
+    let done = Promise.resolve();
+    if (sun && before) done = this.viewer.apply({ sun: { ...sun, dayOfYear: before.sun.dayOfYear, minutes: before.sun.minutes } });
+    return before?.open ? done : this.viewer.apply({ sun: undefined });
   }
 
   /** Stops a tour or a walk to a room where it is. */
@@ -133,8 +207,10 @@ export class Director {
    * Shows what a command asks. Says at once what will be seen, or why it cannot be; `done` resolves when the camera has
    * arrived, or for a tour when it has ended.
    */
-  show(command: ViewCommand): { ok: boolean; said: string; done: Promise<void> } {
+  show(command: ViewCommand): Shown {
     const done = Promise.resolve();
+    // From here on the view is the one asked for.
+    if (this.before && command.view !== "stop_tour") this.before.fromPlan = false;
     const places = this.find();
     if (command.view === "stop_tour") {
       this.stop();

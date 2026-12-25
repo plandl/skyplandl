@@ -16,6 +16,8 @@ import { diagnosticLine, isObject } from "./plan.ts";
 import type { Json, PlanStore } from "./plan.ts";
 import { instructions } from "./prompt.ts";
 import { interrupts, quickOrder } from "./quick.ts";
+import { readWhen } from "./season.ts";
+import type { Asked } from "./season.ts";
 import type { Transcript } from "./transcript.ts";
 
 /** What a step did, for the voice and the list on screen. */
@@ -41,6 +43,10 @@ export interface Picked {
 
 export interface BuilderHost {
   show(command: ViewCommand): { ok: boolean; said: string };
+  /** Another day or hour, or with nothing asked the light there was before. */
+  light(asked?: Asked): { ok: boolean; said: string; note?: string };
+  /** Whether another day or hour is shown. */
+  lit(): boolean;
   isRoom(words: string): boolean;
   /** What is on screen, for the model. */
   view(): string;
@@ -299,7 +305,7 @@ export class Builder {
   }
 
   private quick(words: string, report: StepReport): boolean {
-    const order = quickOrder(words, (room) => this.host.isRoom(room));
+    const order = quickOrder(words, (room) => this.host.isRoom(room), this.host.lit());
     if (!order) return false;
     report.quick = true;
     if (order.do === "undo" || order.do === "redo") {
@@ -309,6 +315,11 @@ export class Builder {
     } else if (order.do === "stop") {
       this.host.show({ view: "stop_tour" });
       report.done.push("stopped");
+    } else if (order.do === "light" || order.do === "unlight") {
+      const { ok, said, note } = this.host.light(order.do === "light" ? order.asked : undefined);
+      (ok ? report.done : report.failed).push(said);
+      // Of a short order nothing is told aloud but this.
+      if (note) report.say.push(`${note.charAt(0).toUpperCase()}${note.slice(1)}.`);
     } else {
       const { ok, said } = this.host.show(order.command);
       (ok ? report.done : report.failed).push(said);
@@ -419,6 +430,14 @@ export class Builder {
         });
         (ok ? report.done : failed).push(said);
         return fine(said);
+      }
+      case "show_when": {
+        const word = (name: string): string | undefined => (typeof args[name] === "string" || typeof args[name] === "number" ? String(args[name]) : undefined);
+        const asked = word("season") === "normal" ? undefined : readWhen({ season: word("season"), date: word("date"), time: word("time") });
+        if (typeof asked === "string") return { text: `${asked} Nothing was changed.`, again: true };
+        const { ok, said, note } = this.host.light(asked);
+        (ok ? report.done : failed).push(...[said, note ?? ""].filter(Boolean));
+        return fine([said, note].filter(Boolean).join("; "));
       }
       case "undo": {
         const steps = typeof args.steps === "number" ? Math.max(1, Math.round(args.steps)) : 1;

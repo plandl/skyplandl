@@ -4,7 +4,7 @@
 import { resolveSource } from "@plandl/core";
 import { convertPlan } from "../engine/convert-plan.ts";
 import { renderSvg } from "@plandl/svg";
-import { mountViewer } from "@plandl/viewer";
+import { memoryStorage, mountViewer } from "@plandl/viewer";
 import { play } from "../demo/player.ts";
 import { DEMO } from "../demo/script.ts";
 import { SimulatedModel } from "../demo/simulated.ts";
@@ -12,6 +12,7 @@ import { Builder } from "../engine/builder.ts";
 import type { StepReport } from "../engine/builder.ts";
 import { sizeOf, spoken } from "../engine/describe.ts";
 import { Director } from "../engine/director.ts";
+import type { Shown } from "../engine/director.ts";
 import { roomsOf } from "../engine/house.ts";
 import { readHouses } from "../engine/houses.ts";
 import type { Houses } from "../engine/houses.ts";
@@ -31,6 +32,7 @@ import { DrawingMotion } from "./drawing-motion.ts";
 import { Editor } from "./editor.ts";
 import { RemoteModel } from "./model.ts";
 import { model as model3d, Wish } from "./motion.ts";
+import { openSun } from "./sun.ts";
 import { sky } from "./tauri.ts";
 import { Wave } from "./wave.ts";
 
@@ -48,8 +50,11 @@ let demo: AbortController | undefined;
 const model: ModelClient = { ask: (request, onEvent, signal) => (demo ? simulated : remote).ask(request, onEvent, signal) };
 
 store.begin();
-const viewer = mountViewer($("plan"), { source: store.text, storage: "memory", three: async () => ({ PlanViewer3D: (await import("./model-motion.ts")).MovingViewer }), controls: { rotate: false }, fullscreen: false, alt: "The floor plan" });
-const director = new Director(viewer, {
+/** What the viewer remembers while the app runs, such as the place in its Sun panel. North is the plan's: another plan begins without it. */
+const kept = memoryStorage();
+const forgetNorth = (): void => kept.removeItem("plandl-sun-north:plan");
+const viewer = mountViewer($("plan"), { source: store.text, storage: kept, planKey: "plan", three: async () => ({ PlanViewer3D: (await import("./model-motion.ts")).MovingViewer }), controls: { rotate: false }, fullscreen: false, alt: "The floor plan" });
+const director = new Director({ ...viewer, openSun: () => openSun(viewer) }, {
   onRoom: (name) => {
     const size = sizeOf(store.plan, name);
     const said = `Now in the ${spoken(name)}${size ? `, ${size}` : ""}.`;
@@ -117,12 +122,15 @@ const voice = new VoiceSession(sky.live, {
 
 const link = new VoiceLink((line) => voice.aloud(line), () => builder.settled);
 
+const seen = ({ done, ...shown }: Shown): Omit<Shown, "done"> => {
+  done.catch(() => trouble("The 3D view could not be shown."));
+  return shown;
+};
+
 const builder = new Builder(store, transcript, model, {
-  show: (command) => {
-    const { ok, said, done } = director.show(command);
-    done.catch(() => trouble("The 3D view could not be shown."));
-    return { ok, said };
-  },
+  show: (command) => seen(director.show(command)),
+  light: (asked) => seen(asked ? director.light(asked) : director.unlight()),
+  lit: () => director.lit,
   isRoom: (words) => store.plan !== undefined && new Places(store.plan).find(words) !== undefined,
   view: () => director.describe(),
   picked: () => editor.picked(),
@@ -222,7 +230,8 @@ function opened({ path: from, text: source, problem: wrong }: FileResult): strin
   solved();
   path = from;
   older = result.converted;
-  void viewer.apply({ mode: "2d" });
+  forgetNorth();
+  void director.begin();
   showDocument();
   showState();
   if (!older) return `opened ${fileName(from)}`;
@@ -251,6 +260,7 @@ async function startAgain(): Promise<string> {
 }
 
 function clear(): void {
+  forgetNorth();
   void director.reset();
   editor.cancel();
   store.begin();
