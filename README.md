@@ -13,7 +13,7 @@ Talk, and a floor plan is built as you speak. SkyPlanDL is a desktop app: you de
 - **Walk through it.** "Show me in 3D." "Walk me through the house." "Go to the kitchen." The plan can change during the walk, and you stay where you are.
 - **Interrupt it.** The app listens while it speaks and stops when you do. Esc stops whatever it is doing.
 - **Nothing but the plan.** The plan fills the window. The microphone button and the words you are saying lie over it, and the words fade once they are done.
-- **Your files.** Plans are open [PlanDL](https://plandl.org) files (`.plandl.json`), opened and saved wherever you like.
+- **Your files.** Plans are open [PlanDL](https://plandl.org) files (`.plandl.json`), opened and saved wherever you like. A plan saved before PlanDL 0.15 still opens: its file stays as it is, and saving makes a new one.
 
 It is an early version, made on macOS. CI installs it and plays its demo on macOS, Windows and Ubuntu. Talking has been tried with recorded speech on macOS only, not yet on Windows or Linux.
 

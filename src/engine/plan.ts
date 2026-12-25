@@ -3,6 +3,7 @@
 
 import { changesOf, formatPlan, mergePatch, resolveSource } from "@plandl/core";
 import type { Diagnostic, PlanChange, ResolvedPlan } from "@plandl/core";
+import { convertPlan } from "./convert-plan.ts";
 import { reconcile } from "./hand.ts";
 import type { HandEdit, Move } from "./hand.ts";
 import { broughtBack, built, EMPTY_PLOT, withoutLostPaths, wrap } from "./house.ts";
@@ -284,18 +285,24 @@ export class PlanStore {
     return labels;
   }
 
-  /** Opens a plan's file. It must check without errors; the message says what is wrong when it does not. */
-  open(text: string): { ok: true } | { ok: false; message: string } {
+  /**
+   * Opens a plan's file. It must check without errors; the message says what is wrong when it does not. One from before
+   * the language was final is `converted`: the plan is then not what the file has.
+   */
+  open(source: string): { ok: true; converted: boolean } | { ok: false; message: string } {
+    let text = source;
     let found: ReturnType<typeof read>;
     try {
       found = read(text);
+      const now = found.errors.length > 0 ? convertPlan(text) : undefined;
+      if (now !== undefined) [text, found] = [now, read(now)];
     } catch {
       return { ok: false, message: "The file is not JSON." };
     }
     if (found.errors.length > 0) return { ok: false, message: found.errors.slice(0, 3).map(diagnosticLine).join("\n") };
     this.start({ text, json: found.json, plan: found.plan });
     this.savedText = text;
-    return { ok: true };
+    return { ok: true, converted: text !== source };
   }
 
   /** Nothing at all, not even land. */
