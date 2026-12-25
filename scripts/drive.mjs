@@ -67,6 +67,8 @@ export async function launch(flags = [], { app = process.env.SKYPLANDL_APP ?? AP
     problems: () => evaluate("window.problems"),
     get output() { return output; },
     picture: async () => Buffer.from(await ask({}), "base64"),
+    /** Takes the window off the screen; its page runs on. */
+    hide: () => ask({ hide: true }),
     async close() {
       // The app ends when the test is gone.
       socket.close();

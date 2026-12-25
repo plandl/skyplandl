@@ -24,6 +24,7 @@
     "build:window": "node scripts/build-window.mjs",
     "build:drive": "npm run build:window && cargo build --features drive,tauri/custom-protocol --manifest-path src-tauri/Cargo.toml",
     "check:demo": "node scripts/check-demo.mjs",
+    "check:awake": "node scripts/check-awake.mjs",
     "check:hand": "node scripts/check-hand.mjs",
     "check:motion": "node scripts/check-motion.mjs",
     "check:models": "node scripts/check-models.mjs",

@@ -139,6 +139,7 @@ npm run test:rust    # the app's process, and the protocols of the models
 
 npm run build:drive  # the app, made to be driven by the checks; then:
 npm run check:demo   # the demo in the real window
+npm run check:awake  # the app keeps its pace while its window cannot be seen (macOS)
 npm run check:hand   # moving things by hand, also while the plan is being changed
 npm run check:motion # changes in motion: they end as the plan is, whatever comes meanwhile
 npm run check:models # choosing the model that draws, with a stand-in for OpenRouter
