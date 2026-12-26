@@ -3,6 +3,7 @@
 
 import type { ResolvedPlacement, ResolvedPlan, ResolvedRoom } from "@plandl/core";
 import type { Json } from "./plan.ts";
+import type { Side } from "./turn.ts";
 
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -65,6 +66,10 @@ export function wrap(patch: Json, json: Json): Json {
   return wrapped;
 }
 
+/** The building a path's end is at: "House.Deck.left" is the steps on the left of its terrace Deck. */
+const buildingOf = (end: unknown): string | undefined => (typeof end === "string" ? end.split(".")[0] : undefined);
+const isPath = (key: string): boolean => /^path(:|$)/.test(key);
+
 /** How far from the street and from the left fence a new house is put, mm. */
 const FRONT = 7000;
 const LEFT = 5000;
@@ -85,7 +90,7 @@ export function built(json: Json): Json {
     if (typeof plan !== "string" || plans.includes(plan)) continue;
     const name = building.slice("building:".length);
     delete next[building];
-    for (const [path, value] of Object.entries(next)) if (/^path(:|$)/.test(path) && isObject(value) && (value.from === name || value.to === name)) delete next[path];
+    for (const [path, value] of Object.entries(next)) if (/^path(:|$)/.test(path) && isObject(value) && (buildingOf(value.from) === name || buildingOf(value.to) === name)) delete next[path];
     changed = true;
   }
   const gate = Object.keys(next).find((one) => one.startsWith("gate:"))?.slice("gate:".length);
@@ -136,6 +141,35 @@ export function withoutLostPaths(json: Json, plan: ResolvedPlan): Json | undefin
     if (!keys || !isObject(land)) continue;
     const { [keys[1]!]: _, ...rest } = land;
     next = { ...(next ?? json), [keys[0]!]: rest };
+  }
+  return next;
+}
+
+/** The land once the house on it is turned: a path to the steps on one side of a terrace goes on to them. */
+export function pathsTurned(land: Json, house: string, after: (side: Side) => Side): Json {
+  const end = (value: unknown): unknown => {
+    const [building, terrace, side] = typeof value === "string" ? value.split(".") : [];
+    return building === house && side !== undefined && /^(top|right|bottom|left)$/.test(side) ? `${building}.${terrace}.${after(side as Side)}` : value;
+  };
+  return Object.fromEntries(Object.entries(land).map(([key, value]) => [key, isPath(key) && isObject(value) ? { ...value, from: end(value.from), to: end(value.to) } as Json : value]));
+}
+
+/**
+ * Where another house stands now, or one with other options, a path to a terrace that this one does not have, or that
+ * no steps lead up to, goes to its front door, and is taken up where one from the same place goes there already.
+ */
+export function pathsToTheDoor(json: Json, plan: ResolvedPlan): Json | undefined {
+  let next: Json | undefined;
+  for (const { code, location } of plan.diagnostics) {
+    const [plot, key, ...more] = location?.pointer?.split("/").slice(1) ?? [];
+    const land = plot === undefined ? undefined : (next ?? json)[plot];
+    const path = key !== undefined && isObject(land) ? land[key] : undefined;
+    if (!["UNKNOWN_PATH_END", "PATH_NO_ROUTE"].includes(code) || more.length > 0 || !isObject(land) || !isObject(path)) continue;
+    const [from, to] = [path.from, path.to].map((end) => (typeof end === "string" && `building:${buildingOf(end)}` in land ? buildingOf(end)! : end)) as [Json[string], Json[string]];
+    if (from === path.from && to === path.to) continue;
+    const { [key!]: _, ...rest } = land;
+    const same = Object.entries(rest).some(([other, one]) => isPath(other) && isObject(one) && ((one.from === from && one.to === to) || (one.from === to && one.to === from)));
+    next = { ...(next ?? json), [plot!]: from === to || same ? rest : { ...land, [key!]: { ...path, from, to } } };
   }
   return next;
 }

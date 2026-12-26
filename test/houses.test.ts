@@ -7,6 +7,8 @@ import type { StepReport } from "../src/engine/builder.ts";
 import { roomsOf } from "../src/engine/house.ts";
 import { readHouses } from "../src/engine/houses.ts";
 import type { Houses } from "../src/engine/houses.ts";
+import { placeHouse } from "../src/engine/place.ts";
+import type { Wishes } from "../src/engine/place.ts";
 import { PlanStore } from "../src/engine/plan.ts";
 import type { Json } from "../src/engine/plan.ts";
 import { instructions, SYSTEM_PROMPT, TOOLS } from "../src/engine/prompt.ts";
@@ -100,6 +102,30 @@ test("a house is found, placed, turned and switched, each one step to undo", asy
   assert.equal(store.text, first);
   store.undo();
   assert.equal(roomsOf(store.plan).length, 0);
+});
+
+test("a path to a terrace turns with its house, and goes to the front door of one that has no such terrace", () => {
+  const { "plan:House": house } = entry("a", 8000, {}).plandl as Json;
+  const other = entry("b", 9000, {}).plandl as Json;
+  const deck = { x: [0, 1], y: [1, 2], steps: { wall: "top" } };
+  const grid = (house as Json).grid as { lines_x: number[]; lines_y: number[] };
+  const withDeck = { ...(house as Json), grid: { ...grid, lines_y: [...grid.lines_y, grid.lines_y.at(-1)! + 3000] }, "terrace:Deck": deck };
+  const paths = { "path:ToHouse": { from: "Front", to: "House" }, "path:Garden": { from: "Side", to: "House.Deck.top" }, "path:Back": { from: "Front", to: "House.Deck" } };
+  const land = { points: [[0, 0], [40_000, 0], [40_000, 40_000], [0, 40_000]], "fence:1": { edge: 1, type: "open", beyond: "road" }, "gate:Front": { edge: 1, offset: 15_000, width: 1200 }, "gate:Side": { edge: 2, offset: 30_000, width: 1200 }, "building:House": { plan: "House", at: [12_000, 12_000] }, ...paths };
+  const json = { version: "1.0", "plot:Plot": land, "plan:House": withDeck } as Json;
+  const { plan } = resolveSource(formatPlan(json));
+  assert.deepEqual(plan.diagnostics.filter(({ severity }) => severity === "error"), []);
+  const placed = (wishes: Wishes, found?: Json): Json => {
+    const result = placeHouse(json, plan, wishes, found);
+    assert.ok(result.ok, result.ok ? "" : result.why);
+    assert.deepEqual(resolveSource(result.text).plan.diagnostics.filter(({ severity }) => severity === "error"), []);
+    return result.json["plot:Plot"] as Json;
+  };
+  assert.equal((placed({ quarters: 1 })["path:Garden"] as Json).to, "House.Deck.right");
+  assert.equal((placed({ quarters: 2 })["path:Garden"] as Json).to, "House.Deck.bottom");
+  const next = placed({}, other);
+  assert.equal((next["path:Garden"] as Json).to, "House", "the side gate still has a path");
+  assert.equal(next["path:Back"], undefined, "one from the front gate goes there already");
 });
 
 test("the model is not given the warnings a finished house came with, but those of later changes", async () => {

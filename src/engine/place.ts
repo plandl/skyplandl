@@ -4,7 +4,7 @@
 
 import { formatPlan, resolveSource } from "@plandl/core";
 import type { Point, ResolvedPlan, ResolvedSocket } from "@plandl/core";
-import { built, EMPTY_PLOT, housesOf, planKeys, plotKey, withoutLostPaths } from "./house.ts";
+import { built, EMPTY_PLOT, housesOf, pathsToTheDoor, pathsTurned, planKeys, plotKey, withoutLostPaths } from "./house.ts";
 import { planOf } from "./houses.ts";
 import { optionsOf, pickedIn } from "./options.ts";
 import { checked, diagnosticLine, isObject } from "./plan.ts";
@@ -329,7 +329,8 @@ export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: W
       const entry = buildingOf(base);
       if (!entry) continue;
       // The house before may have left no room for one.
-      if (found) base[land] = withPath(base[land] as Json, entry[0].slice("building:".length));
+      const name = entry[0].slice("building:".length);
+      base[land] = found ? withPath(base[land] as Json, name) : pathsTurned(base[land] as Json, name, (side) => sideAfter(side, way.turn));
       const { rotate: _r, mirror: _m, width: _w, depth: _d, ...kept } = entry[1];
       // Switching an option leaves the house where it is, as long as it fits there.
       const { from: _f, anchor: _a, ...loose } = kept;
@@ -337,11 +338,11 @@ export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: W
       for (const place of places) {
         if ((tries += 1) > TRIES) return without?.();
         const put = { ...base, [land]: { ...(base[land] as Json), [entry[0]]: place } };
-        const { errors, ...version } = checked(put, []);
+        const { errors, ...version } = checked(put, [pathsToTheDoor]);
         if (errors.length === 0) return finish(version, way, made.lost, larger);
         problem ||= diagnosticLine(errors[0]!);
         if (without || !errors.every(({ code }) => code === "PATH_NO_ROUTE")) continue;
-        const { errors: more, ...pathless } = checked(put, [withoutLostPaths]);
+        const { errors: more, ...pathless } = checked(put, [pathsToTheDoor, withoutLostPaths]);
         if (more.length === 0) without = () => ({ ...finish(pathless, way, made.lost, larger), pathless: true });
       }
     }
