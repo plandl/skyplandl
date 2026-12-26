@@ -77,6 +77,14 @@ try {
   await click(/^House\/roof/);
   await names("House");
   await picture("outside-house");
+  // Selected here, it shows its size on the drawing, and only there.
+  const sizes = "[...document.querySelectorAll('.marks .size text')].map((one) => one.textContent)";
+  assert.deepEqual(await app.evaluate(sizes), []);
+  await run("skyplandl.viewer.apply({ mode: '2d' });");
+  await app.until(`${sizes}.join() === '8.7 m,4.7 m'`, 3000);
+  await names("House");
+  await show({ view: "outside" });
+  assert.deepEqual(await app.evaluate(sizes), []);
   await click(/^furniture@/);
   await names("Tree");
   await picture("outside-tree");

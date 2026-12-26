@@ -119,6 +119,9 @@ svg .full { fill: currentColor; stroke: none; }
 .grip path { stroke: #57606c; stroke-width: 1.2; }
 .grip.on circle { fill: var(--mark); stroke: none; }
 .grip.on path { stroke: #fff; }
+/* A building's size, in the colours the drawing gives the land's. Its letters stay as large however far the plan is zoomed. */
+.size path { stroke: #c05621; stroke-width: 1.2; }
+.size text { fill: #9c4221; stroke: #fff; stroke-width: 4; paint-order: stroke; text-anchor: middle; font: 600 12.5px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .tag { position: absolute; top: 0; left: 0; z-index: 9; padding: 4px 9px; border-radius: 8px; background: #1d1d1fe6; color: #fff; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 #plan[data-over] .plandl-drawing { cursor: grab !important; }
 #plan[data-over="ew-resize"] .plandl-drawing { cursor: ew-resize !important; }

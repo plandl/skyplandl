@@ -5,16 +5,18 @@
 
 import { changesOf } from "@plandl/core";
 import type { ResolvedPlan } from "@plandl/core";
-import { renderSvg } from "@plandl/svg";
+import { dimensionText, renderSvg } from "@plandl/svg";
 import type { ViewerHandle } from "@plandl/viewer";
 import { describeChanges, named, roomName, sizeOf } from "../engine/describe.ts";
 import { centreOf, endsOf, houses, lineAt, moveLine, moveTo, placedIn, read, resizeWindow, sameKeys, spacesIn } from "../engine/hand.ts";
 import type { Move, Point } from "../engine/hand.ts";
 import { middleOf, moveLand, moveOutdoor, outdoors } from "../engine/hand-plot.ts";
+import type { Box } from "../engine/hand-plot.ts";
 import type { Picked } from "../engine/builder.ts";
 import type { Cause, PlanStore } from "../engine/plan.ts";
 import { fromSegment, idOf, same, Selection } from "../engine/select.ts";
 import type { Held } from "../engine/select.ts";
+import { linesOf } from "./size-lines.ts";
 
 interface Thing {
   held: Held;
@@ -30,6 +32,8 @@ interface Thing {
   reach?: number;
   /** A handle beside the thing instead of the thing. */
   handle?: Point;
+  /** What its width and depth are measured over, shown beside it while it is selected. */
+  sized?: Box;
 }
 
 /** A drawing of a storey, or of the whole plan: from the plan's coordinates to the screen's. */
@@ -313,7 +317,7 @@ export class Editor {
       for (const one of outside.filter(({ kind }) => kind === "building")) {
         const building = one.keys[1]!.startsWith("building");
         const corner = { x: Math.max(...one.outline.map(({ x }) => x)), y: Math.max(...one.outline.map(({ y }) => y)) };
-        all.unshift({ held: { kind: "outdoor", keys: one.keys }, shape: one.outline, at: middleOf(one), cursor: "move", ...(building ? { handle: corner } : {}) });
+        all.unshift({ held: { kind: "outdoor", keys: one.keys }, shape: one.outline, at: middleOf(one), cursor: "move", ...(building ? { handle: corner } : {}), ...(one.sized ? { sized: one.sized } : {}) });
       }
       const garden = outside.filter(({ kind }) => kind !== "building").map((one): Thing => ({ held: { kind: "outdoor", keys: one.keys }, shape: one.outline, round: one.round, at: middleOf(one), cursor: "grab" }));
       all.push(...garden.sort((a, b) => size(a.shape) - size(b.shape)));
@@ -569,6 +573,29 @@ export class Editor {
     return `${metres(placed.item.offset)} | ${metres(Math.max(0, length - placed.item.offset - placed.item.width))}`;
   }
 
+  /** The width and the depth of a building, written along it as the land's are along the land. */
+  private sizeMarks(sized: Box, shape: readonly Point[], panel: Panel, box: DOMRect): string {
+    const drawing = this.sheet!.parentElement!;
+    const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(drawing);
+    const onScreen = (points: readonly Point[]): Box => {
+      const out = points.map((point) => panel.out(point));
+      const [xs, ys] = [out.map(({ x }) => x - box.left), out.map(({ y }) => y - box.top)];
+      return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+    };
+    const boxesOf = (what: string): Box[] => [...drawing.querySelectorAll(`:scope > svg ${what}`)].map((one) => one.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ minX: left - box.left, maxX: right - box.left, minY: top - box.top, maxY: bottom - box.top }));
+    const { units } = this.host.viewer.state();
+    return linesOf({
+      sized: onScreen([{ x: sized.minX, y: sized.minY }, { x: sized.maxX, y: sized.maxY }]),
+      ground: onScreen(shape),
+      // The part of the window that nothing lies over.
+      clear: { minX: parseFloat(paddingLeft), maxX: box.width - parseFloat(paddingRight), minY: parseFloat(paddingTop), maxY: box.height - parseFloat(paddingBottom) },
+      taken: boxesOf(".plandl-dimensions"),
+      names: boxesOf("> text"),
+      width: dimensionText(sized.maxX - sized.minX, units),
+      depth: dimensionText(sized.maxY - sized.minY, units)
+    }).map(({ axis, path, text, x, y }) => `<g class="size" data-axis="${axis}"><path d="${path}"/><text transform="translate(${x.toFixed(1)} ${y.toFixed(1)})${axis === "y" ? " rotate(-90)" : ""}">${text}</text></g>`).join("");
+  }
+
   // ---- The marks over the drawing
 
   draw(): void {
@@ -602,6 +629,9 @@ export class Editor {
       if (held.kind === "end") mark(whole(held), "chosen");
       mark(held, "held");
     } else if (over && !same(over, chosen)) mark(over, "over");
+    const measured = held ?? chosen;
+    const thing = measured && this.find(measured);
+    if (thing?.sized && panels[0]) marks.push(this.sizeMarks(thing.sized, thing.shape, panels[0], box));
     // The ends a window is made wider by, on the one that is selected or under the pointer.
     if (!held) {
       for (const thing of this.all()) {

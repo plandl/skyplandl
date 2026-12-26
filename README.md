@@ -86,6 +86,7 @@ A new plan starts from the land: an empty plot. Drag its fences and corners to i
 
 Click a window, a piece of furniture, a wall or a room, in 2D, in 3D, from outside or on a walk. It is marked in the picture and named above the microphone, and the AI knows it is selected. Then say "make this wider", "remove it", "put a table in here" or "what is this?". You can click while you talk: "this" is what was selected when you said it.
 
+- A house selected by the handle at its corner shows its width and depth in the 2D plan, from outer wall to outer wall and without its terraces, also while you drag it. So do a carport and a pool.
 - It stays selected from view to view, until you click something else, or nothing, or press Esc. If it is removed, undo brings it back selected.
 - A drag turns the picture and selects nothing. A click on a door still opens or shuts it, and one on a fireplace lights it; both are selected too.
 - On a walk, a click on the floor takes you there, so to select the room click its ceiling.
