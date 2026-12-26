@@ -2,7 +2,7 @@
 // gates, and the trees, plants and furniture of the garden. The paths have no place of their own: the compiler leads
 // them from the gate to the door again after every move.
 
-import type { ResolvedFurniture, ResolvedPlan } from "@plandl/core";
+import type { ResolvedFurniture, ResolvedPlan, ResolvedSocket } from "@plandl/core";
 import { mergeDeep, read, resolved, written } from "./hand.ts";
 import type { HandEdit, Move, Point } from "./hand.ts";
 import { plotKey } from "./house.ts";
@@ -14,6 +14,13 @@ const STEP = 100;
 /** A piece drawn this far out from what it stands along, mm, is let go of it and stands by itself. */
 const LOOSE = 2500;
 
+export interface Box {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
 export interface Outdoor {
   kind: "garden" | "building" | "gate";
   keys: string[];
@@ -23,11 +30,30 @@ export interface Outdoor {
   round: boolean;
   /** The compiler's line for it, by which the 3D model names it too. */
   line: number;
+  /** What its size is measured over: a building's outer walls, a carport's roofed ground, a pool's water. */
+  sized?: Box;
 }
 
 const round = (value: number): number => Math.round(value / STEP) * STEP;
 const middle = (outline: readonly Point[]): Point => ({ x: outline.reduce((sum, { x }) => sum + x, 0) / outline.length, y: outline.reduce((sum, { y }) => sum + y, 0) / outline.length });
 export const middleOf = ({ outline }: Outdoor): Point => middle(outline);
+
+/**
+ * The rectangle a building's size is that of, outer face to outer face of its outer walls, as it is turned on the land.
+ * Its `bounds` are the ground it takes up, with its terraces, and a pool's have the deck round it: those are not counted.
+ */
+function sizedOf(plan: ResolvedPlan, { name, size: [width, depth], bounds }: ResolvedSocket): Box {
+  const placement = plan.plans?.find((one) => one.name === name);
+  const walls = placement?.plan.grid?.outerBounds;
+  if (placement && walls) {
+    const { x, y } = placement.offset;
+    return { minX: walls.minX + x, maxX: walls.maxX + x, minY: walls.minY + y, maxY: walls.maxY + y };
+  }
+  // A house without outer walls is as large as its ground.
+  if (width <= 0 || depth <= 0) return { ...bounds };
+  const [x, y] = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
+  return { minX: x - width / 2, maxX: x + width / 2, minY: y - depth / 2, maxY: y + depth / 2 };
+}
 
 /** What stands on the land, each with the JSON it was read from: the n-th of its kind in the file is the n-th resolved. */
 export function outdoors(plan: ResolvedPlan, json: Json): Outdoor[] {
@@ -36,7 +62,7 @@ export function outdoors(plan: ResolvedPlan, json: Json): Outdoor[] {
   if (!key || !isObject(land) || !plan.plot) return [];
   const keysOf = (kind: string): string[][] => Object.keys(land).filter((one) => (one === kind || one.startsWith(`${kind}:`)) && isObject(land[one])).map((one) => [key, one]);
   const found: Outdoor[] = [];
-  const pair = <T extends { location: { line: number } }>(kind: string, items: readonly T[], make: (item: T) => Pick<Outdoor, "kind" | "outline" | "round">): void => {
+  const pair = <T extends { location: { line: number } }>(kind: string, items: readonly T[], make: (item: T) => Pick<Outdoor, "kind" | "outline" | "round" | "sized">): void => {
     const keys = keysOf(kind);
     if (keys.length !== items.length) return;
     [...items].sort((a, b) => a.location.line - b.location.line).forEach((item, index) => found.push({ keys: keys[index]!, line: item.location.line, ...make(item) }));
@@ -45,7 +71,10 @@ export function outdoors(plan: ResolvedPlan, json: Json): Outdoor[] {
     pair(type.toLowerCase(), plan.furniture.filter((one) => one.type === type), ({ footprint }: ResolvedFurniture) => ({ kind: "garden", outline: footprint, round: type === "TREE" || type === "BUSH" }));
   }
   for (const type of ["BUILDING", "CARPORT", "POOL"] as const) {
-    pair(type.toLowerCase(), (plan.sockets ?? []).filter((one) => one.type === type), ({ bounds: { minX, maxX, minY, maxY } }) => ({ kind: "building", outline: [{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }], round: false }));
+    pair(type.toLowerCase(), (plan.sockets ?? []).filter((one) => one.type === type), (socket) => {
+      const { minX, maxX, minY, maxY } = socket.bounds;
+      return { kind: "building", outline: [{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }], round: false, sized: sizedOf(plan, socket) };
+    });
   }
   pair("gate", plan.plot.gates, ({ start, end, inward }) => ({ kind: "gate", outline: [start, end, { x: end.x + inward.x * 300, y: end.y + inward.y * 300 }, { x: start.x + inward.x * 300, y: start.y + inward.y * 300 }], round: false }));
   return found;

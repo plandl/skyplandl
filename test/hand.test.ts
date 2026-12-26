@@ -297,3 +297,42 @@ test("the first room is told, and the land's own path and building are not", () 
   store.apply({ "plan:House": { grid: { lines_x: [5000], lines_y: [4000] }, "room:Living": { type: "living", x: [0, 1], y: [0, 1] } } });
   assert.deepEqual(describeChanges(changesOf(before, store.json), before, store.json, store.plan), ["added living room, 4.9 by 3.9 metres"]);
 });
+
+test("a building's size is that of its outer walls, along the sides they are drawn on", () => {
+  /** Its width and depth, mm, and how far its walls and its ground reach. */
+  const sizeOf = (store: PlanStore, key = "building:House") => {
+    const { sized, outline } = outdoors(store.plan!, store.json).find(({ keys }) => keys[1] === key)!;
+    const xs = outline.map(({ x }) => x);
+    return { size: [sized!.maxX - sized!.minX, sized!.maxY - sized!.minY], sized: sized!, ground: { minX: Math.min(...xs), maxX: Math.max(...xs) } };
+  };
+  const turn = (store: PlanStore, how: Json): void => assert.deepEqual(store.apply({ "plot:Plot": { "building:House": how } }).errors, []);
+  const plain = onPlot();
+  const wall = (sizeOf(plain).size[0]! - 8000) / 2;
+  assert.ok(wall >= 200, "the walls stand outside the grid's outer lines");
+  assert.deepEqual(sizeOf(plain).size, [8000 + 2 * wall, 4000 + 2 * wall]);
+  assert.equal(sizeOf(plain).sized.minX, 5000, "from the outer face that stands at its place");
+  turn(plain, { rotate: 90 });
+  assert.deepEqual(sizeOf(plain).size, [4000 + 2 * wall, 8000 + 2 * wall], "turned a quarter, the two change places");
+  turn(plain, { rotate: 180, mirror: true });
+  assert.deepEqual(sizeOf(plain).size, [8000 + 2 * wall, 4000 + 2 * wall]);
+
+  // An L: over all, as wide and as deep as its two wings reach.
+  const stepped = onPlot({ grid: { lines_x: [5000, 8000], lines_y: [4000, 7000] }, "room:Bedroom": { type: "bedroom", x: [0, 1], y: [1, 2] }, "door:Living-Bedroom": { between: ["Living", "Bedroom"], width: 900 }, "door:outside-Living": { between: ["outside", "Living"], side: "left", width: 1000 } });
+  assert.deepEqual(sizeOf(stepped).size, [8000 + 2 * wall, 7000 + 2 * wall]);
+
+  // A terrace is ground the house takes up, and no part of its size, whichever way it is turned.
+  const deck = onPlot({ grid: { lines_x: [5000, 8000, 11000], lines_y: [4000] }, "terrace:Deck": { x: [2, 3], y: [0, 1] } });
+  assert.deepEqual(sizeOf(deck).size, [8000 + 2 * wall, 4000 + 2 * wall]);
+  assert.ok(sizeOf(deck).ground.maxX - sizeOf(deck).sized.maxX > 2500, "the terrace is at its right");
+  turn(deck, { mirror: true });
+  assert.deepEqual(sizeOf(deck).size, [8000 + 2 * wall, 4000 + 2 * wall]);
+  assert.ok(sizeOf(deck).sized.minX - sizeOf(deck).ground.minX > 2500, "and now at its left");
+  turn(deck, { rotate: 90, mirror: false });
+  assert.deepEqual(sizeOf(deck).size, [4000 + 2 * wall, 8000 + 2 * wall]);
+
+  // A carport is as large as was asked, and a pool as its water, without the deck round it.
+  const more = onPlot();
+  assert.deepEqual(more.apply({ "plot:Plot": { "pool:Pool": { at: [1000, 15000], width: 6000, depth: 3000 }, "carport:Car": { at: [15000, 1000], width: 3000, depth: 5500 } } }).errors, []);
+  assert.deepEqual(sizeOf(more, "pool:Pool").size, [6000, 3000]);
+  assert.deepEqual(sizeOf(more, "carport:Car").size, [3000, 5500]);
+});

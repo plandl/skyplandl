@@ -80,7 +80,28 @@ try {
 
   await drag(keys("tree:1"), 1000, -1000);
   assert.deepEqual((await json("plot:Plot tree:1")).at, [4000, 19000]);
-  await drag(keys("building:House"), 2000, 1000);
+  // The house taken by its handle shows how wide and deep it is, outside its walls, until something else is selected.
+  const sizes = "[...document.querySelectorAll('.marks .size text')].map((one) => one.textContent)";
+  assert.deepEqual(await app.evaluate(sizes), [], "a tree has no such size");
+  const outer = await app.evaluate("(({ outerDimensions: [width, depth] }) => [width, depth].map((one) => `${one / 1000} m`))(skyplandl.store.plan.plans[0].plan.grid)");
+  assert.deepEqual(outer, ["8.7 m", "4.7 m"]);
+  const clear = `(() => { const boxes = (what) => [...document.querySelectorAll(what)].map((one) => one.getBoundingClientRect()); const texts = boxes('.marks .size text'); const others = [...boxes('.grip circle'), ...boxes('.plandl-drawing > svg > text'), ...boxes('.plandl-dimensions text')]; return texts.length === 2 && texts.every((a) => a.height > 8 && others.every((b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)); })()`;
+  await press(await find(keys("building:House")));
+  assert.deepEqual(await app.evaluate(sizes), outer);
+  assert.ok(await app.evaluate(clear), "clear of the handle, the house's name and the land's size");
+  await picture("house-selected");
+  await press(await find("one.held.kind === 'room' && one.held.keys.at(-1) === 'room:Kitchen'"));
+  assert.deepEqual(await app.evaluate(sizes), [], "a room is selected instead");
+  await press(await find(keys("building:House")));
+  assert.deepEqual(await app.evaluate(sizes), outer);
+  await app.evaluate("(document.getElementById('unselect').click(), true)");
+  assert.deepEqual(await app.evaluate(sizes), []);
+  await drag(keys("building:House"), 2000, 1000, async () => {
+    assert.deepEqual(await app.evaluate(sizes), outer, "while it is dragged");
+    assert.ok(await app.evaluate(clear));
+    await picture("house-dragged");
+  });
+  assert.deepEqual(await app.evaluate(sizes), outer, "and once it is let go of");
   assert.deepEqual((await json("plot:Plot building:House")).at, [7000, 8000]);
   await drag(keys("gate:Front"), -2000, 0);
 
@@ -111,6 +132,9 @@ try {
   await app.evaluate("([...document.querySelectorAll('#plan button')].find((button) => /zoom in/i.test(button.title + button.ariaLabel)).click(), true)");
   await sleep(500);
   assert.ok(await app.evaluate(apart) < 2, "the house's handle follows the zoom");
+  await press(await find("one.handle"));
+  assert.equal(await app.evaluate(`${sizes}.length`), 2);
+  assert.ok(await app.evaluate(clear), "zoomed in, the house's size is as clear");
   await app.evaluate("(skyplandl.viewer.apply({ mode: '3d' }), true)");
   await app.until("document.querySelectorAll('.marks > *').length === 0");
   await app.evaluate("(skyplandl.viewer.apply({ mode: '2d' }), true)");
