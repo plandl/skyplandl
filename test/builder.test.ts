@@ -33,7 +33,7 @@ function setup(replies: Reply[], picked?: () => string | undefined) {
   const builder = new Builder(store, transcript, model, {
     show: ({ view }) => ({ ok: true, said: `showing ${view}` }),
     light: () => ({ ok: true, said: "showing it" }),
-    lit: () => false,
+    lit: () => false, tours: () => false,
     isRoom: () => false,
     view: () => "the plan, 2D",
     ...(picked ? { picked: () => { const now = picked(); return now === undefined ? undefined : { id: now, now: () => now }; } } : {}),

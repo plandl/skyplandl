@@ -7,15 +7,17 @@
 // It is the viewer of @plandl/3d with its show() added to. What is used here that the viewer does not offer is its
 // three.js scene, its camera and its doors: when they cannot be had, the model is shown without motion or marks.
 
-import type { Scene3D } from "@plandl/3d";
+import type { Scene3D, Solid } from "@plandl/3d";
 import { PlanViewer3D } from "@plandl/3d/viewer";
 import type { ViewOptions } from "@plandl/3d/viewer";
 import { BufferAttribute, BufferGeometry, Group, Mesh, Scene } from "three";
 import type { Object3D } from "three";
+import type { Pose } from "../engine/flight.ts";
 import { ModelMarks } from "./model-marks.ts";
 import { model as shared } from "./motion.ts";
 import { arrivals, blocksOf, compare, departure, Finder, glide, holds, over, pose, put, runsOf, seen, Triangles } from "./solids.ts";
 import type { Block, Motion, Run } from "./solids.ts";
+import { WalkFlight } from "./walk-flight.ts";
 
 /** One of the viewer's meshes, and what of it moves. */
 interface Part {
@@ -52,17 +54,34 @@ export class MovingViewer extends PlanViewer3D {
   private stepped = 0;
   private showing = false;
   private readonly marks: ModelMarks;
+  private readonly guided: WalkFlight;
 
   constructor(container: HTMLElement) {
     super(container);
     shared.moving = () => this.until > 0;
     shared.drawn = () => this.drawn();
     const parts = this as unknown as Record<string, unknown>;
+    this.guided = new WalkFlight(container, { walker: () => (this["walking"]?.arriving ? undefined : this["walking"]?.walker), put: (pose) => this.put(pose) });
+    shared.glide = (flight, signal) => this.guided.glide(flight, signal);
+    shared.eye = () => { const { x, y, z } = this["camera"].position; return { x, y, z }; };
     this.marks = new ModelMarks(container, {
       part: (name) => parts[name],
       blocks: () => this.blocks,
       rest: () => this.settle(true),
       render: () => this.render()
+    });
+  }
+
+  /** On the steps of a stair one is indoors too: the viewer knows only the floors, and would say "Outdoors" there. */
+  override get isOutdoors(): boolean {
+    const walking = this["walking"];
+    if (!super.isOutdoors || !walking) return false;
+    const { x, y, z } = walking.walker;
+    return !(walking.world.scene.solids as Solid[]).some(({ kind, id, top, footprint }) => {
+      // On the way the height goes evenly from step to step: to within one of them.
+      if (kind !== "stair" || !/(^|\/)stair:/.test(id) || Math.abs(top - z) > 250) return false;
+      const [xs, ys] = [footprint.map((point) => point.x), footprint.map((point) => point.y)];
+      return x >= Math.min(...xs) && x <= Math.max(...xs) && y >= Math.min(...ys) && y <= Math.max(...ys);
     });
   }
 
@@ -86,6 +105,17 @@ export class MovingViewer extends PlanViewer3D {
     return scene instanceof Scene ? scene : undefined;
   }
 
+  /** Puts the walker down, whatever else was moving them. */
+  private put(pose: Pose): void {
+    const walking = this["walking"];
+    if (!walking) return;
+    this["cancelFlight"]();
+    walking.switching = false;
+    walking.target = walking.nudge = undefined;
+    walking.walker = { ...pose };
+    this["place"]();
+  }
+
   override show(model: Scene3D, options?: ViewOptions, resetCamera?: boolean): void {
     const { world } = this;
     const past = this.going;
@@ -93,11 +123,14 @@ export class MovingViewer extends PlanViewer3D {
     const before = shared.moves && world && this.blocks.length > 0 ? this.blocks : undefined;
     const was = before && world!.children.filter(isDrawn).map((mesh) => ({ mesh, base: positionsOf(mesh), material: mesh.material }));
     this.showing = true;
+    const walker = this.guided.on ? this["walking"]?.walker : undefined;
     try {
       super.show(model, options, resetCamera);
     } finally {
       this.showing = false;
     }
+    // On a stair, or where a wall was just drawn, the viewer would begin the walk anew in the largest room.
+    if (walker) this.put(walker);
     this.blocks = [];
     if (!world) return;
     this.blocks = blocksOf(model);
@@ -113,6 +146,7 @@ export class MovingViewer extends PlanViewer3D {
 
   override dispose(): void {
     this.settle();
+    this.guided.finish("cut");
     this.marks.dispose();
     super.dispose();
   }

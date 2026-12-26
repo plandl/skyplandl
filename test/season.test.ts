@@ -124,6 +124,7 @@ class PanelViewer implements Viewer {
   }
   setSource(): void {}
   async walkIn(spot: Spot): Promise<void> { this.view = { ...this.view, mode: "3d", walk: { ...spot, pitch: 0 } }; }
+  async glide(): Promise<"there"> { return "there"; }
   openSun(): SunView { this.view.sun = this.panel; return this.panel; }
 }
 
@@ -208,7 +209,7 @@ test("the model's tool and the short orders change the view, and never the plan 
   }, {
     show: (command) => director.show(command),
     light: (asked) => (asked ? director.light(asked) : director.unlight()),
-    lit: () => director.lit,
+    lit: () => director.lit, tours: () => false,
     isRoom: () => false, view: () => director.describe(), file: async () => "", onState: () => {}, onReport: (report) => reports.push(report), onCost: () => {}, onError: assert.fail
   });
   const say = async (words: string): Promise<void> => {

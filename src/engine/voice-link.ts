@@ -22,6 +22,11 @@ export class VoiceLink {
     this.settled = settled;
   }
 
+  /** Whether somebody speaks, or there is something still to say. */
+  get busy(): boolean {
+    return this.personSpeaks || this.voiceSpeaks || this.sent.length > 0 || this.exact.length > 0;
+  }
+
   report({ done, failed, say, quick }: StepReport): void {
     // A newer question takes the place of an older one, and so does a change: it was answered.
     if (say.length > 0 || (!quick && done.length > 0)) this.exact = [...say];

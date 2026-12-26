@@ -24,7 +24,7 @@ test("the demo builds a house while the words come, repairs one change, and ever
   const builder = new Builder(store, transcript, model, {
     show: (command) => { views.push(`${command.view} ${command.room ?? ""}`.trim()); return { ok: true, said: "shown" }; },
     light: () => ({ ok: true, said: "showing it" }),
-    lit: () => false,
+    lit: () => false, tours: () => false,
     isRoom: (words) => ["living room", "kitchen"].includes(words),
     view: () => "the plan, 2D",
     file: async () => "saved",

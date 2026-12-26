@@ -10,7 +10,7 @@ Talk, and a floor plan is built as you speak. SkyPlanDL is a desktop app: you de
 - **Change anything.** "Make the kitchen bigger." "Move the sofa to the other wall." "Undo."
 - **Start from a whole house.** "Something with three bedrooms and a sauna, for a narrow plot." A hundred ready-made houses come with the app: the AI finds one that fits, turns it to the street and the sun, and you change it from there.
 - **Move things while you talk.** Drag a wall, a door, the sofa, a tree or the fence, even while the AI is changing the plan: both changes are kept.
-- **Walk through it.** "Show me in 3D." "Walk me through the house." "Go to the kitchen." The plan can change during the walk, and you stay where you are.
+- **Walk through it.** "Show me around the house." "Go to the kitchen." You go on foot, through the doors and up the stairs, and hear what each room is. The plan can change during the walk, and you stay where you are.
 - **See it in another season.** "Show me how it looks in autumn." "At sunset." "In December, at night." "Back to normal."
 - **Interrupt it.** The app listens while it speaks and stops when you do. Esc stops whatever it is doing.
 - **Nothing but the plan.** The plan fills the window. The microphone button and the words you are saying lie over it, and the words fade once they are done.
@@ -90,6 +90,15 @@ Click a window, a piece of furniture, a wall or a room, in 2D, in 3D, from outsi
 - A drag turns the picture and selects nothing. A click on a door still opens or shuts it, and one on a fireplace lights it; both are selected too.
 - On a walk, a click on the floor takes you there, so to select the room click its ceiling.
 
+## A tour of the house
+
+"Show me around", "fly me through the house" or "give me a tour" starts at the front door and goes from room to room: the living rooms first, then the kitchen, the bedrooms and the rest, one storey after another. In each room you look at what is worth seeing, and are told its name, its size and what is in it.
+
+- "Next room" goes on at once, "stop" or Esc stops, and "go on" takes up the tour where it was left. "Show me around upstairs" keeps to that storey.
+- Drag, or press a walking key, and you have the walk in hand. A tour waits for you, and goes on when you have been still for a few seconds.
+- The way is found on foot and indoors. It leads out of doors only to what has no way indoors, such as a separate flat. A room whose door is blocked by furniture cannot be walked to: the camera glides straight into it.
+- In a large house the toilets and store rooms are left out.
+
 ## Seasons and hours
 
 Ask to see the house in spring, summer, autumn or winter, in a month or on a date, at sunrise, in the morning, at noon, in the afternoon, at sunset, in the evening, at night or at a clock time: "show me how it looks in autumn", "at sunset", "on a winter night". From the plan the view goes outside; on a walk you stay where you are. "Back to normal" returns to what you saw before. The plan itself does not change, so there is nothing to undo.
@@ -164,6 +173,8 @@ npm run check:hand   # moving things by hand, also while the plan is being chang
 npm run check:select # selecting by a click, in 2D, in 3D and on a walk
 npm run check:motion # changes in motion: they end as the plan is, whatever comes meanwhile
 npm run check:seasons # seasons and hours, outside and on a walk, and back to what there was
+npm run check:walk   # walks and a tour: indoors all the way, stopped, gone on with, and taken in hand
+npm run check:tours  # a tour of each of the hundred houses, without a window
 npm run check:models # choosing the model that draws, with a stand-in for OpenRouter
 npm run check:files  # a plan saved before PlanDL 0.15: it opens, and its file stays as it was
 npm run check:voice  # recorded speech through the microphone's way to a stand-in for OpenRouter (macOS)
