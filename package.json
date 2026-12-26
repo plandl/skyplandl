@@ -23,6 +23,7 @@
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "build:window": "node scripts/build-window.mjs",
     "build:drive": "npm run build:window && cargo build --features drive,tauri/custom-protocol --manifest-path src-tauri/Cargo.toml",
+    "clip": "npm run build:drive && node scripts/clip.mjs",
     "check:demo": "node scripts/check-demo.mjs",
     "check:awake": "node scripts/check-awake.mjs",
     "check:select": "node scripts/check-select.mjs",
