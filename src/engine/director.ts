@@ -1,13 +1,18 @@
-// What is looked at: the plan, the model, a walk through it. It keeps a walk where it is while the plan changes round it.
+// What is looked at: the plan, the model, a walk through it. On a walk it takes the camera from room to room on foot, and
+// on a tour through the house; and it keeps a walk where it is while the plan changes round it.
 
 import type { ResolvedPlan } from "@plandl/core";
 import type { PlanViewState, SunView } from "@plandl/viewer";
 import { spoken } from "./describe.ts";
+import { along, round } from "./flight.ts";
+import type { Flight, Pose } from "./flight.ts";
 import { housesOf } from "./house.ts";
 import { Places } from "./places.ts";
 import type { Spot } from "./places.ts";
 import { momentOf, sunWords } from "./season.ts";
 import type { Asked, Hour } from "./season.ts";
+import { wordsAtEnd, wordsOn } from "./tour.ts";
+import type { Step } from "./way.ts";
 
 /** The part of @plandl/viewer's handle used here, so that a test can stand in for it. */
 export interface Viewer {
@@ -15,11 +20,18 @@ export interface Viewer {
   apply(state: Partial<PlanViewState>): Promise<void>;
   setSource(source: string): void;
   walkIn(spot: Spot): Promise<void>;
+  /**
+   * Takes the walker along a flight. "there" when it has ended; "cut" when the signal ended it, or another flight, or the
+   * walk is over; "taken" when the person took the walk into their own hands.
+   */
+  glide(flight: Flight, signal: AbortSignal): Promise<Glided>;
   /** Opens the Sun panel, if it is not open, with the place and the north it keeps, and gives what it shows. */
   openSun(): SunView;
 }
 
-export const VIEWS = ["plan", "3d", "outside", "walk", "tour", "stop_tour"] as const;
+export type Glided = "there" | "cut" | "taken";
+
+export const VIEWS = ["plan", "3d", "outside", "walk", "tour", "stop_tour", "go_on"] as const;
 export type View = (typeof VIEWS)[number];
 
 export interface ViewCommand {
@@ -43,16 +55,31 @@ export interface DirectorOptions {
   sleep?: (ms: number) => Promise<void>;
   /** The clock, ms. */
   now?: () => number;
-  /** A tour has come into a room. */
-  onRoom?: (name: string) => void;
-  onTourEnd?: () => void;
+  /** A tour is coming into a room: what there is to say of it. */
+  onRoom?: (words: string) => void;
+  onTourEnd?: (words: string) => void;
+  /** Somebody speaks, or something is being done: a tour waits in the room it is in. */
+  busy?: () => boolean;
 }
 
-/** How long a tour stays in a room, ms. */
-const STAY = 2200;
-/** A flight takes 2 seconds at most; the first one waits for the model to load as well. */
+/** How long a tour stays in a room at least once it has looked round, ms. */
+const STAY = 1300;
+/** It does not wait for ever for words that never end. */
+const LONGEST_WAIT = 60_000;
+/** After the person has moved by hand, a tour goes on when they have been still for so long. */
+const HANDS_OFF = 3000;
+/** The viewer's own way in, from the drawing or from outside, takes 2 seconds at most; the first one waits for the model as well. */
 const FLIGHT_LIMIT = 4000;
 const NEAR = 60;
+/** How fast it goes, mm a second: told to go somewhere, and on a tour; a longer way is gone faster, to be there in so many seconds. */
+const PACE = { walk: { speed: 2600, within: 7 }, tour: { speed: 1800, within: 9 } };
+const RADIANS = Math.PI / 180;
+
+/** How far a tour has got. */
+interface Tour {
+  seen: Set<string>;
+  storey: number | undefined;
+}
 
 const asleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -66,6 +93,12 @@ export class Director {
   /** Counts the walks: a newer one stops the older. */
   private walk = 0;
   touring = false;
+  /** The tour that is on, or was stopped and can go on. */
+  private tour: Tour | undefined;
+  /** What moves the camera now, and the way it goes. */
+  private flying: { stop: AbortController; path: readonly Step[] } | undefined;
+  /** The person does not want to stay in this room, or go to it. */
+  private skip = false;
   /**
    * What there was before another day or hour was asked for: the Sun panel, open or not, and whether the view was taken
    * from the plan to the house for it.
@@ -87,13 +120,18 @@ export class Director {
   }
 
   /** Where the walker stands, while walking. */
-  private standing(): Spot | undefined {
+  private standing(): (Spot & { pitch: number }) | undefined {
     const walk = this.viewer.state().walk;
-    return walk && { storey: walk.storey, x: walk.x, y: walk.y, heading: walk.heading };
+    return walk && { storey: walk.storey, x: walk.x, y: walk.y, heading: walk.heading, pitch: walk.pitch };
   }
 
   get walking(): boolean {
     return this.standing() !== undefined;
+  }
+
+  /** Whether "go on" is said of a tour: of one that is on, or of one that was stopped here. */
+  get tourWaits(): boolean {
+    return this.touring || (this.tour !== undefined && this.walking);
   }
 
   /** What is on the screen, for the model. */
@@ -103,7 +141,7 @@ export class Director {
     const light = sun ? `; the sun and the season of ${sunWords(sun)}` : "";
     if (at) {
       const room = this.find()?.at(at.x, at.y, at.storey);
-      return `walking ${room ? `in ${room.name}` : "outside"}${this.touring ? ", on a tour" : ""}${light}`;
+      return `walking ${room ? `in ${room.name}` : "outside"}${this.touring ? ", on a tour" : this.tour ? ", a tour stopped on the way" : ""}${light}`;
     }
     return `${mode === "2d" ? "the plan, 2D" : look === "outside" ? "the 3D model from outside" : "the 3D model from above, roofs off"}${light}`;
   }
@@ -114,12 +152,18 @@ export class Director {
    */
   async update(source: string, plan: ResolvedPlan): Promise<void> {
     const at = this.standing();
+    const { flying } = this;
     const old = at && this.find()?.at(at.x, at.y, at.storey);
     this.plan = plan;
     this.places = undefined;
     this.viewer.setSource(source);
     if (!at) return;
     const places = this.find()!;
+    if (flying) {
+      // On its way it goes on, if the way is still there; else it finds another from where it is.
+      if (!places.allows(flying.path)) flying.stop.abort();
+      return;
+    }
     const room = old && places.same(old);
     const wanted = { ...at };
     if (old && room) {
@@ -134,12 +178,11 @@ export class Director {
     const now = this.standing();
     if (!spot || this.touring) return;
     if (now && now.storey === spot.storey && Math.hypot(now.x - spot.x, now.y - spot.y) < NEAR) return;
-    await this.viewer.walkIn(spot);
+    await this.fly(along(places.straightTo(at, spot), poseOf(at), at.heading * RADIANS, PACE.walk.speed), []);
   }
 
   /** The view goes back to an empty plan. */
   async reset(): Promise<void> {
-    this.stop();
     this.plan = undefined;
     this.places = undefined;
     await this.begin();
@@ -147,6 +190,8 @@ export class Director {
 
   /** Another plan is looked at from the start: drawn, and not in the season asked for the last one. */
   async begin(): Promise<void> {
+    this.stop();
+    this.tour = undefined;
     if (this.before && this.viewer.state().sun) void this.lightBack(this.before);
     this.before = undefined;
     await this.viewer.apply({ mode: "2d" });
@@ -201,6 +246,8 @@ export class Director {
   stop(): void {
     this.walk += 1;
     this.touring = false;
+    this.skip = false;
+    this.flying?.stop.abort();
   }
 
   /**
@@ -225,60 +272,183 @@ export class Director {
       const said = { plan: "showing the plan", "3d": "showing the model in 3D", outside: "showing the house from outside" }[command.view];
       return { ok: true, said, done: this.viewer.apply(state) };
     }
-    if (command.view === "tour") {
-      if (places.tour().length === 0) return { ok: false, said: "there are no rooms to walk through yet", done };
+    const level = storey === undefined ? undefined : places.rooms.map((room) => ({ room, at: places.storeyOf(room) })).find(({ room }) => room.storey === storey)?.at;
+    if (command.view === "go_on" && this.touring) {
+      this.skip = true;
+      this.flying?.stop.abort();
+      return { ok: true, said: "going on to the next room", done };
+    }
+    if (command.view === "tour" || command.view === "go_on") {
+      const goesOn = command.view === "go_on" ? this.tour : undefined;
+      if (command.view === "go_on" && !goesOn) return { ok: false, said: "there is no tour to go on with", done };
+      if (places.stops(level).length === 0) return { ok: false, said: "there are no rooms to walk through yet", done };
       this.stop();
-      return { ok: true, said: "starting a walk through the house", done: this.runTour() };
+      this.tour = goesOn ?? { seen: new Set(), storey: level };
+      return { ok: true, said: goesOn ? "going on with the tour" : "starting a tour of the house", done: this.runTour(this.tour) };
     }
     const from = this.standing();
     const room = command.room ? places.find(command.room, from?.storey) : undefined;
     if (command.room && !room) return { ok: false, said: `there is no ${spoken(command.room)} in the plan`, done };
-    this.stop();
-    const target = room ?? places.tour()[0];
+    const target = room ?? places.stops(level).sort((a, b) => b.area - a.area)[0];
     if (!target) return { ok: false, said: "there are no rooms to walk in yet", done };
-    if (from) return { ok: true, said: `walking to the ${roomName(target)}`, done: this.go(places.route(from, target), this.walk).then(() => undefined) };
-    const spot = places.spotIn(target);
+    const spot = places.viewOf(target);
     if (!spot) return { ok: false, said: `there is nowhere to stand in the ${roomName(target)}`, done };
+    this.stop();
+    if (from) return { ok: true, said: `walking to the ${roomName(target)}`, done: this.travel(places.keyOf(target), this.walk).then(() => undefined) };
     return { ok: true, said: `walking in the ${roomName(target)}`, done: this.viewer.walkIn(spot) };
   }
 
-  /** Walks from spot to spot; false when something else was asked meanwhile. */
-  private async go(spots: readonly Spot[], walk: number): Promise<boolean> {
-    for (const spot of spots) {
-      if (walk !== this.walk) return false;
-      await this.viewer.walkIn(spot);
-      // By the clock: a system that saves power may make each sleep last a second.
-      for (const began = this.now(); this.now() - began < FLIGHT_LIMIT; await this.sleep(50)) {
-        const at = this.standing();
-        if (walk !== this.walk) return false;
-        if (at && at.storey === spot.storey && Math.hypot(at.x - spot.x, at.y - spot.y) < NEAR && this.now() - began >= 1000) break;
-      }
+  private async fly(flight: Flight, path: readonly Step[]): Promise<Glided> {
+    const mine = { stop: new AbortController(), path };
+    this.flying?.stop.abort();
+    this.flying = mine;
+    try {
+      return await this.viewer.glide(flight, mine.stop.signal);
+    } finally {
+      if (this.flying === mine) this.flying = undefined;
     }
-    return walk === this.walk;
   }
 
-  private async runTour(): Promise<void> {
+  /** Walks in where the viewer does, from the drawing or from outside, and waits until it has landed. */
+  private async land(spot: Spot, walk: number): Promise<boolean> {
+    await this.viewer.walkIn(spot);
+    // By the clock: a system that saves power may make each sleep last a second.
+    for (const began = this.now(); this.now() - began < FLIGHT_LIMIT && walk === this.walk && !this.standing();) await this.sleep(50);
+    return walk === this.walk && this.standing() !== undefined;
+  }
+
+  /**
+   * On foot into a room, wherever the plan has it by then. Gives what else there is to look at from there; undefined when
+   * something else was asked meanwhile, the walk was ended, or the person took it into their own hands, which a tour
+   * waits out.
+   */
+  private async travel(key: string, walk: number, tour?: Before): Promise<number[] | undefined> {
+    // Each change of the plan on the way may ask for another way.
+    for (let tries = 0; tries < 12 && walk === this.walk && !this.skip; tries += 1) {
+      const [at, places] = [this.standing(), this.find()];
+      if (!at || !places) return undefined;
+      const room = places.stops().find((one) => places.keyOf(one) === key);
+      const arrival = room && places.arrive(at, room);
+      if (!arrival) return undefined;
+      const { path, looks } = arrival;
+      if (tour) {
+        // Passed through is seen.
+        for (const one of places.along(path)) if (one.roomType === "CIRCULATION") this.tour?.seen.add(places.keyOf(one));
+        // The look it comes in with first, and then the others.
+        const [last, before] = [path.at(-1)!, path[Math.max(0, path.length - 8)]!];
+        const way = Math.atan2(last.y - before.y, last.x - before.x);
+        looks.sort((a, b) => Math.cos(b - way) - Math.cos(a - way));
+      }
+      const { speed, within } = tour ? PACE.tour : PACE.walk;
+      const flight = along(path, poseOf(at), looks[0]!, Math.max(speed, (path.length * 100) / within));
+      const flown = this.fly(flight, path);
+      if (tour) {
+        // It is told of as it is come into.
+        let enters = 0;
+        while (enters < flight.lasts - 1500 && places.at(flight.at(enters).x, flight.at(enters).y, places.storeyOf(room)) !== room) enters += 200;
+        let flying = true;
+        void flown.then(() => { flying = false; });
+        for (const began = this.now(); flying && this.now() - began < enters;) await this.sleep(50);
+        if (flying || (await flown) === "there") this.tell(wordsOn(places, room, tour), tour, walk);
+      }
+      const result = await flown;
+      if (walk !== this.walk || !this.standing()) return undefined;
+      if (result === "there") return looks.slice(1);
+      if (result === "taken" && !(tour && (await this.handsOff(walk)))) return undefined;
+    }
+    return undefined;
+  }
+
+  private tell(words: string, tour: Before, walk: number): void {
+    if (tour.told || walk !== this.walk || this.skip) return;
+    tour.told = true;
+    this.options.onRoom?.(words);
+  }
+
+  /** Waits until the person has stopped moving about; false when the walk is over. */
+  private async handsOff(walk: number): Promise<boolean> {
+    let last = this.standing();
+    for (let since = this.now(); this.now() - since < HANDS_OFF;) {
+      await this.sleep(200);
+      const at = this.standing();
+      if (walk !== this.walk || !at) return false;
+      if (at.x !== last!.x || at.y !== last!.y || at.heading !== last!.heading) since = this.now();
+      last = at;
+    }
+    return true;
+  }
+
+  private async runTour(tour: Tour): Promise<void> {
     const walk = this.walk;
     this.touring = true;
-    const seen = new Set<string>();
-    const outside = this.find()?.outside();
-    if (outside && !this.standing()) await this.go([outside], walk);
+    const begin = this.find()!;
+    if (!this.standing()) {
+      // From in front of the house; to a storey of its own, on that storey.
+      const first = begin.stops(tour.storey).find((room) => room.roomType === "CIRCULATION") ?? begin.stops(tour.storey)[0]!;
+      const spot = (tour.storey === undefined || tour.storey === begin.groundIndex ? begin.outside() : undefined) ?? begin.viewOf(first);
+      if (!spot || !(await this.land(spot, walk))) return this.over(walk);
+    }
     // The plan may change on the way: the rooms still to see are asked for again each time.
     while (walk === this.walk) {
-      const places = this.find();
-      const room = places?.tour().find((one) => !seen.has(one.name));
-      if (!places || !room) break;
-      seen.add(room.name);
-      const from = this.standing() ?? places.spotIn(room);
-      if (!from || !(await this.go(places.route(from, room), walk))) continue;
-      this.options.onRoom?.(room.name);
-      await this.sleep(STAY);
+      const [places, at] = [this.find(), this.standing()];
+      if (!places || !at) return this.over(walk);
+      const room = places.next(at, tour.seen, tour.storey);
+      if (!room) break;
+      this.skip = false;
+      const key = places.keyOf(room);
+      const first = tour.seen.size === 0;
+      tour.seen.add(key);
+      const looks = await this.travel(key, walk, { first, storey: at.storey, told: false });
+      if (walk !== this.walk) return;
+      if (looks) await this.look(looks, walk);
+      await this.stay(walk);
     }
     if (walk !== this.walk) return;
+    this.over(walk);
+    const places = this.find();
+    if (places) this.options.onTourEnd?.(wordsAtEnd(places, tour.storey));
+  }
+
+  /** The tour has come to its end, or there is nothing to go on in. */
+  private over(walk: number): void {
+    if (walk !== this.walk) return;
     this.touring = false;
-    this.options.onTourEnd?.();
+    this.tour = undefined;
+  }
+
+  private async look(looks: readonly number[], walk: number): Promise<void> {
+    const at = this.standing();
+    const places = this.find();
+    if (!at || !places || looks.length === 0 || this.skip) return;
+    // A moment to see what one came in to.
+    await this.wait(700, walk);
+    if (walk !== this.walk || this.skip) return;
+    const [here] = places.straightTo(at, at);
+    if ((await this.fly(round({ ...poseOf(at), ...here! }, looks), [])) === "taken") await this.handsOff(walk);
+  }
+
+  /** In a room, until there is nothing more to hear of it. */
+  private async stay(walk: number): Promise<void> {
+    const at = this.standing();
+    await this.wait(STAY, walk);
+    for (const began = this.now(); walk === this.walk && !this.skip && this.options.busy?.() && this.now() - began < LONGEST_WAIT;) await this.sleep(100);
+    // They look round for themselves.
+    const now = this.standing();
+    if (at && now && walk === this.walk && !this.skip && (at.x !== now.x || at.y !== now.y || at.heading !== now.heading)) await this.handsOff(walk);
+  }
+
+  private async wait(ms: number, walk: number): Promise<void> {
+    for (const began = this.now(); walk === this.walk && !this.skip && this.now() - began < ms;) await this.sleep(50);
   }
 }
 
+/** Where a tour comes from into a room, and whether the room was told of. */
+interface Before {
+  first: boolean;
+  storey: number;
+  told: boolean;
+}
+
+const poseOf = ({ x, y, heading, pitch }: Spot & { pitch?: number }): Pose => ({ x, y, z: 0, heading: heading * RADIANS, pitch: (pitch ?? 0) * RADIANS });
 const normalName = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const roomName = (room: { name: string; label?: string }): string => (room.label ?? spoken(room.name)).toLowerCase();

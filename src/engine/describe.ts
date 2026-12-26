@@ -41,7 +41,7 @@ export function roomName(json: Json, keys: readonly string[]): string {
   return SPACE.test(keys.at(-2) ?? "") ? ` in the ${named(json, keys.slice(0, -1))}` : "";
 }
 
-function metres(length: number): string {
+export function metresOf(length: number): string {
   return String(Math.round(length / 100) / 10);
 }
 
@@ -50,7 +50,7 @@ export function sizeOf(plan: ResolvedPlan | undefined, name: string): string | u
   const room = roomsOf(plan).find((one) => one.name === name);
   if (!room?.innerDimensions) return undefined;
   const [width, depth] = room.innerDimensions;
-  return `${metres(width)} by ${metres(depth)} metres`;
+  return `${metresOf(width)} by ${metresOf(depth)} metres`;
 }
 
 /** Options that were picked and left out: "switched on covered terrace". */

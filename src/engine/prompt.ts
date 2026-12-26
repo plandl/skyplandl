@@ -79,7 +79,9 @@ WHAT THE PERSON SELECTS AND MOVES BY HAND
 
 OTHER TOOLS
 - show changes what the person sees. "Show me in 3D", "from outside", "back to the plan", "go to the kitchen" (walk with
-  room), "walk me through the house" (tour). Do not change the view unless asked. During a walk, changes go on as usual.
+  room), "walk me through the house", "show me round upstairs" (tour, with storey for one). The app chooses the way and the
+  rooms and tells of each: say nothing more. "Go on", "the next room" on a tour is go_on. Do not change the view unless
+  asked. During a walk, changes go on as usual.
 - show_when shows the house in another season, on a date or at a time of day: "show me how it looks in autumn" (season),
   "in December" (date), "at sunset" (time), "on a winter night" (season and time). "Back to normal", "as it was before" is
   season normal. The app knows the place, finds the day and the hour, and goes where it is seen: no show is needed. Give
@@ -131,9 +133,9 @@ export const TOOLS: Tool[] = [
       parameters: {
         type: "object",
         properties: {
-          view: { type: "string", enum: [...VIEWS], description: "plan: the 2D plan. 3d: the model from above. outside: the house from outside. walk: stand in a room, or go to it. tour: walk through every room. stop_tour: stop there." },
+          view: { type: "string", enum: [...VIEWS], description: "plan: the 2D plan. 3d: the model from above. outside: the house from outside. walk: stand in a room, or go to it. tour: be shown round the house. stop_tour: stop there. go_on: on to the next room of a tour, or go on with one that was stopped." },
           room: { type: "string", description: "For walk: the room's name in the plan." },
-          storey: { type: "string", description: "The storey to show, by its name in the plan." }
+          storey: { type: "string", description: "The storey to show or to be shown round, by its name in the plan." }
         },
         required: ["view"]
       }

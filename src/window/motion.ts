@@ -4,6 +4,8 @@
 // things are seen, by the clock, so a change that comes during another waits for nothing.
 
 import type { Scene3D } from "@plandl/3d";
+import type { Glided } from "../engine/director.ts";
+import type { Flight } from "../engine/flight.ts";
 import type { Hit, Mark } from "../engine/select.ts";
 
 /** The longest any change is in motion, ms. */
@@ -165,9 +167,13 @@ export interface Between {
   /** Where on the screen a point of a solid is, and how many marks are drawn, for the checks. */
   spot: (id: RegExp, face?: "top" | "side") => { x: number; y: number } | undefined;
   marked: () => number;
+  /** Takes the walker along a flight, as Viewer.glide of director.ts says. */
+  glide: (flight: Flight, signal: AbortSignal) => Promise<Glided>;
+  /** Where the camera is, metres, for the checks. */
+  eye: () => { x: number; y: number; z: number } | undefined;
 }
 
-export const model: Between = { moves: false, moving: () => false, drawn: () => "", clicked: () => {}, marks: undefined, mark: () => {}, spot: () => undefined, marked: () => 0 };
+export const model: Between = { moves: false, moving: () => false, drawn: () => "", clicked: () => {}, marks: undefined, mark: () => {}, spot: () => undefined, marked: () => 0, glide: async () => "cut", eye: () => undefined };
 
 /** Whether a changed plan is to move: the person's choice, which is kept, and the system's setting, which goes before it. */
 export class Wish {

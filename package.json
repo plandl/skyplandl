@@ -31,6 +31,8 @@
     "check:motion": "node scripts/check-motion.mjs",
     "check:models": "node scripts/check-models.mjs",
     "check:seasons": "node scripts/check-seasons.mjs",
+    "check:walk": "node scripts/check-walk.mjs",
+    "check:tours": "node scripts/check-tours.mjs",
     "check:files": "node scripts/check-files.mjs",
     "check:houses": "node scripts/check-houses.mjs",
     "check:voice": "node scripts/check-voice.mjs"

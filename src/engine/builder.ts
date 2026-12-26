@@ -47,6 +47,8 @@ export interface BuilderHost {
   light(asked?: Asked): { ok: boolean; said: string; note?: string };
   /** Whether another day or hour is shown. */
   lit(): boolean;
+  /** Whether there is a tour to go on with. */
+  tours(): boolean;
   isRoom(words: string): boolean;
   /** What is on screen, for the model. */
   view(): string;
@@ -305,7 +307,7 @@ export class Builder {
   }
 
   private quick(words: string, report: StepReport): boolean {
-    const order = quickOrder(words, (room) => this.host.isRoom(room), this.host.lit());
+    const order = quickOrder(words, (room) => this.host.isRoom(room), this.host.lit(), this.host.tours());
     if (!order) return false;
     report.quick = true;
     if (order.do === "undo" || order.do === "redo") {

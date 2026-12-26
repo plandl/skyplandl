@@ -10,7 +10,6 @@ import { DEMO } from "../demo/script.ts";
 import { SimulatedModel } from "../demo/simulated.ts";
 import { Builder } from "../engine/builder.ts";
 import type { StepReport } from "../engine/builder.ts";
-import { sizeOf, spoken } from "../engine/describe.ts";
 import { Director } from "../engine/director.ts";
 import type { Shown } from "../engine/director.ts";
 import { roomsOf } from "../engine/house.ts";
@@ -54,14 +53,18 @@ store.begin();
 const kept = memoryStorage();
 const forgetNorth = (): void => kept.removeItem("plandl-sun-north:plan");
 const viewer = mountViewer($("plan"), { source: store.text, storage: kept, planKey: "plan", three: async () => ({ PlanViewer3D: (await import("./model-motion.ts")).MovingViewer }), controls: { rotate: false }, fullscreen: false, alt: "The floor plan" });
-const director = new Director({ ...viewer, openSun: () => openSun(viewer) }, {
-  onRoom: (name) => {
-    const size = sizeOf(store.plan, name);
-    const said = `Now in the ${spoken(name)}${size ? `, ${size}` : ""}.`;
-    if (voice.on) link.say(said);
-    else transcript.reply(said, performance.now());
-  },
-  onTourEnd: () => { if (voice.on) link.say("That was the whole house. The walk goes on from here."); }
+/** On a tour: aloud, or in writing where there is no voice. */
+const guide = (words: string): void => {
+  if (voice.on) return link.say(words);
+  transcript.reply(words, performance.now());
+  // As long as it takes to read.
+  reading = performance.now() + 1200 + words.length * 45;
+};
+let reading = 0;
+const director = new Director({ ...viewer, openSun: () => openSun(viewer), glide: (flight, signal) => model3d.glide(flight, signal) }, {
+  onRoom: guide,
+  onTourEnd: guide,
+  busy: () => !builder.settled || (voice.on ? link.busy : performance.now() < reading)
 });
 
 const wish = new Wish();
@@ -131,6 +134,7 @@ const builder = new Builder(store, transcript, model, {
   show: (command) => seen(director.show(command)),
   light: (asked) => seen(asked ? director.light(asked) : director.unlight()),
   lit: () => director.lit,
+  tours: () => director.tourWaits,
   isRoom: (words) => store.plan !== undefined && new Places(store.plan).find(words) !== undefined,
   view: () => director.describe(),
   picked: () => editor.picked(),

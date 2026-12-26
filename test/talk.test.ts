@@ -20,6 +20,9 @@ test("short orders are carried out without the model, and nothing else is taken 
   assert.deepEqual(quickOrder("Okay, show me in 3D.", isRoom), { do: "show", command: { view: "3d" } });
   assert.deepEqual(quickOrder("Back to the plan", isRoom), { do: "show", command: { view: "plan" } });
   assert.deepEqual(quickOrder("Walk me through the house, please.", isRoom), { do: "show", command: { view: "tour" } });
+  assert.deepEqual(quickOrder("Can you fly me through the house?", isRoom), { do: "show", command: { view: "tour" } });
+  assert.deepEqual(quickOrder("Next room", isRoom, false, true), { do: "show", command: { view: "go_on" } });
+  assert.equal(quickOrder("Continue", isRoom), undefined);
   assert.deepEqual(quickOrder("Go to the kitchen", isRoom), { do: "show", command: { view: "walk", room: "kitchen" } });
   assert.equal(quickOrder("Go to the cellar", isRoom), undefined);
   assert.deepEqual(quickOrder("Undo that.", isRoom), { do: "undo" });

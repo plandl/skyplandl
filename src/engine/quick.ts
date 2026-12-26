@@ -12,7 +12,7 @@ const SHOWS: [RegExp, ViewCommand][] = [
   [/^((show|see|view|look at) (me )?)?(it |this |the plan |the house |that )?(in )?(3d|three d)( view| model)?$/, { view: "3d" }],
   [/^(go |take me )?(back )?to the (2d |floor ?)?plan( view)?$|^(show|see) (me )?the (2d |floor ?)?plan$|^2d$/, { view: "plan" }],
   [/^(show|see) (me )?(it|the house) from (the )?outside$|^from outside$/, { view: "outside" }],
-  [/^(walk|take) me (through|around|round)( (it|the (house|home|flat|apartment|plan)))?$|^(give me )?a tour$/, { view: "tour" }]
+  [/^(((can|could) you )?(walk|take|fly|show|guide|lead) me (through|around|round)( (it|the (whole )?(house|home|flat|apartment|place|plan)))?|(((give|show) me )?a|start (a|the)) tour( of (it|the (whole )?(house|home|flat|apartment|place)))?)$/, { view: "tour" }]
 ];
 const GO_TO = /^(?:go|walk|take me|walk me|bring me) (?:in)?to (?:the |my )?([\p{L}\p{N} ]{3,30})$/u;
 
@@ -33,8 +33,11 @@ function lightOrder(words: string, lit: boolean): Asked | undefined {
   return typeof asked === "string" ? undefined : asked;
 }
 
-/** The order, if the words are one and nothing else. `lit`: another day or hour is shown, which "back to normal" ends. */
-export function quickOrder(said: string, isRoom: (words: string) => boolean, lit = false): Quick | undefined {
+/**
+ * The order, if the words are one and nothing else. `lit`: another day or hour is shown, which "back to normal" ends.
+ * `tours`: there is a tour to go on with; without one "go on" is said to the model.
+ */
+export function quickOrder(said: string, isRoom: (words: string) => boolean, lit = false, tours = false): Quick | undefined {
   let words = said.toLowerCase().replace(/[.!?,…]+$/g, "").replace(/three[- ]dimension(s|al)/, "3d").replace(/\b(3|three)[- ]d\b/, "3d").trim();
   for (let round = 0; round < 3; round += 1) words = words.replace(POLITE, "").trim();
   if (/^(undo( that| it| this)?|take (that|it) back)$/.test(words)) return { do: "undo" };
@@ -42,6 +45,7 @@ export function quickOrder(said: string, isRoom: (words: string) => boolean, lit
   if (/^(stop|wait|hold on|stop (here|there|the tour|walking)|cancel( that)?|never ?mind)$/.test(words)) return { do: "stop" };
   for (const [pattern, command] of SHOWS) if (pattern.test(words)) return { do: "show", command };
   if (lit && /^((go|put it|show it) )?back to normal( (light|daylight))?$/.test(words)) return { do: "unlight" };
+  if (tours && /^(go on|carry on|continue|keep going|move on|let's (go|move) on|next( room)?|(go |on )?to the next (room|one)|(go on|carry on|continue) with the tour|continue the tour|resume( the tour)?|skip (this|it|this room))$/.test(words)) return { do: "show", command: { view: "go_on" } };
   const asked = lightOrder(words, lit);
   if (asked) return { do: "light", asked };
   const room = GO_TO.exec(words)?.[1];
