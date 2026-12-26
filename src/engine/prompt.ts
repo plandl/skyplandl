@@ -52,7 +52,8 @@ THE LAND
   second. "fence:1":{"edge":1,"type":"open","beyond":"road"} is a fence, solid or open, and what lies past it: road,
   footpath, field, forest or neighbour. "gate:Front":{"edge":1,"offset":9400,"width":1200}.
   "building:House":{"plan":"House","at":[5000,7000]} is where the house's bottom left corner stands: change "at" to move it.
-  "path:ToHouse":{"from":"Front","to":"House","width":1200} finds its own way.
+  "path:ToHouse":{"from":"Front","to":"House","width":1200} finds its own way, to the front door; "House.Terrace" as
+  an end is the steps of the house's terrace of that name.
   "tree:1":{"at":[3000,20000],"width":4000,"type":"deciduous"}, or conifer, birch, fruit, palm. "bush:1", "flowers:1",
   "bench:1", "table:1", "lounger:1" and "barbecue:1" take "at" and "width", or stand along a fence, a path or a house:
   "wall":"edge3" or "House.left" with "offset", "padding" and "width".
