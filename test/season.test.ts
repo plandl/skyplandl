@@ -7,7 +7,7 @@ import type { PlanViewState, SunView } from "@plandl/viewer";
 import { Builder } from "../src/engine/builder.ts";
 import type { StepReport } from "../src/engine/builder.ts";
 import { Director } from "../src/engine/director.ts";
-import type { Viewer } from "../src/engine/director.ts";
+import type { SunStrip, Viewer } from "../src/engine/director.ts";
 import { EMPTY_PLOT } from "../src/engine/house.ts";
 import { waitFor } from "../src/engine/pace.ts";
 import type { Spot } from "../src/engine/places.ts";
@@ -112,20 +112,33 @@ test("without a tree that turns, autumn says so", () => {
   assert.equal(note({ season: "winter" }, {}), undefined);
 });
 
-/** As the viewer does it: what is left out of a view stays, and `sun: undefined` closes the panel, which keeps its place. */
+/**
+ * As the viewer does it: what is left out of a view stays, `sun: undefined` closes the strip, which keeps its place, and a day
+ * or an hour chosen in it lights the model until it is reset, open or not.
+ */
 class PanelViewer implements Viewer {
   panel: SunView = at("Sydney");
+  open = false;
+  chosen = false;
   view: Partial<PlanViewState> = { mode: "2d" };
-  state(): PlanViewState { return { ...this.view, ...(this.view.sun ? { sun: this.panel } : {}) } as PlanViewState; }
-  async apply(state: Partial<PlanViewState>): Promise<void> {
-    if (state.sun) this.panel = state.sun;
+  state(): PlanViewState { return { ...this.view, ...(this.open || (this.chosen && this.view.mode === "3d") ? { sun: this.panel } : {}) } as PlanViewState; }
+  async apply(wanted: Partial<PlanViewState>): Promise<void> {
+    const { sun, ...state } = wanted;
+    if (sun) { this.panel = sun; this.chosen = true; this.open = true; }
+    else if ("sun" in wanted) this.open = false;
     if (state.mode === "2d") { delete this.view.walk; delete this.view.look; }
     this.view = { ...this.view, ...state };
   }
   setSource(): void {}
   async walkIn(spot: Spot): Promise<void> { this.view = { ...this.view, mode: "3d", walk: { ...spot, pitch: 0 } }; }
   async glide(): Promise<"there"> { return "there"; }
-  openSun(): SunView { this.view.sun = this.panel; return this.panel; }
+  sunStrip(): SunStrip { return { shown: this.state().sun !== undefined, open: this.open, chosen: this.chosen }; }
+  openSun(): SunView { this.open ||= this.state().sun === undefined; return this.panel; }
+  resetSun(): void {
+    const { dayOfYear, minutes } = at("Sydney");
+    this.panel = { ...this.panel, dayOfYear, minutes };
+    this.chosen = false;
+  }
 }
 
 async function shown(): Promise<{ store: PlanStore; viewer: PanelViewer; director: Director }> {
@@ -163,10 +176,34 @@ test("from the plan a season is seen outside, and back to normal is the plan as 
   assert.ok(director.lit);
   await director.unlight().done;
   assert.equal(viewer.view.mode, "2d");
-  assert.equal(viewer.view.sun, undefined);
+  assert.equal(viewer.state().sun, undefined);
   assert.deepEqual(viewer.panel, { ...before, latitude: 51.507, longitude: -0.128, north: 90 }, "the day and the hour go back, the place does not");
   assert.equal(director.describe(), "the plan, 2D");
   assert.equal(director.lit, false);
+});
+
+test("back to normal leaves no light on the model, but the person's own", async () => {
+  const { viewer, director } = await shown();
+  await director.show({ view: "3d" }).done;
+  await director.light(read({ season: "winter" })).done;
+  assert.ok(director.lit);
+  // The strip shut by hand, the winter stays, and is still taken back.
+  viewer.open = false;
+  assert.ok(director.lit);
+  await director.unlight().done;
+  assert.deepEqual(director.describe(), "the 3D model from above, roofs off");
+  assert.equal(viewer.chosen, false);
+  // An hour the person chose, and shut the strip over.
+  viewer.panel = { ...viewer.panel, minutes: 500 };
+  viewer.chosen = true;
+  await director.light(read({ season: "winter" })).done;
+  await director.unlight().done;
+  assert.deepEqual([viewer.open, viewer.chosen, viewer.state().sun?.minutes], [false, true, 500]);
+  // Light asked for while it goes back is not taken away with it.
+  const back = director.unlight().done;
+  await director.light(read({ season: "summer" })).done;
+  await back;
+  assert.ok(director.lit);
 });
 
 test("on a walk, and with the panel open, the view stays", async () => {
@@ -174,13 +211,14 @@ test("on a walk, and with the panel open, the view stays", async () => {
   await director.show({ view: "walk", room: "kitchen" }).done;
   const { walk } = viewer.view;
   viewer.openSun();
+  viewer.chosen = true;
   const own = viewer.panel;
   await director.light(read({ time: "night" })).done;
   assert.deepEqual(viewer.view.walk, walk);
   assert.match(director.describe(), /^walking in Kitchen; /);
   await director.unlight().done;
   assert.deepEqual(viewer.view.walk, walk);
-  assert.deepEqual(viewer.view.sun, own, "the panel shows what the person had in it");
+  assert.deepEqual(viewer.state().sun, own, "the panel shows what the person had in it");
   // A view asked for since is the person's own choice.
   await director.show({ view: "plan" }).done;
   await director.light(read({ season: "autumn" })).done;
@@ -191,7 +229,7 @@ test("on a walk, and with the panel open, the view stays", async () => {
   await director.light(read({ season: "winter" })).done;
   await director.reset();
   assert.equal(viewer.view.mode, "2d");
-  assert.deepEqual(viewer.view.sun, own);
+  assert.deepEqual(viewer.state().sun, own);
   assert.equal(director.light(read({ season: "winter" })).ok, false, "there is no plan yet");
 });
 

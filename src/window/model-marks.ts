@@ -101,8 +101,8 @@ export class ModelMarks {
     this.press = undefined;
     this.stays = false;
     if (!press || press.moved || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= DRAG) return;
-    // The camera is on its way.
-    if (this.from.part("flight") !== undefined || this.walker?.arriving) return;
+    // The camera is on its way, or the model.
+    if (this.from.part("flight") !== undefined || this.from.part("transition") !== undefined || this.walker?.arriving) return;
     this.from.rest();
     const hit = this.under(event);
     if (!hit) return;

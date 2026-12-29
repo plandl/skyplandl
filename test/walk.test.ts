@@ -36,7 +36,9 @@ class FakeViewer implements Viewer {
   state(): PlanViewState { return this.view as PlanViewState; }
   async apply(state: Partial<PlanViewState>): Promise<void> { this.view = { ...state }; }
   setSource(): void { this.sources += 1; }
+  sunStrip(): never { throw new Error("not asked for here"); }
   openSun(): never { throw new Error("not asked for here"); }
+  resetSun(): never { throw new Error("not asked for here"); }
   async walkIn(spot: Spot): Promise<void> { this.spots.push(spot); this.view = { mode: "3d", walk: { ...spot, pitch: 0 } }; }
 }
 

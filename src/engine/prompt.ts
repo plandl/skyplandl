@@ -50,7 +50,7 @@ THE LAND
 - In "plot:Plot", in mm from its bottom left corner, x right and y up:
   "points":[[0,0],[20000,0],[20000,24000],[0,24000]] is its shape and size; edge 1 runs from the first corner to the
   second. "fence:1":{"edge":1,"type":"open","beyond":"road"} is a fence, solid or open, and what lies past it: road,
-  footpath, field, forest or neighbour. "gate:Front":{"edge":1,"offset":9400,"width":1200}.
+  footpath, field, forest, cliff, beach or neighbour. "gate:Front":{"edge":1,"offset":9400,"width":1200}.
   "building:House":{"plan":"House","at":[5000,7000]} is where the house's bottom left corner stands: change "at" to move it.
   "path:ToHouse":{"from":"Front","to":"House","width":1200} finds its own way, to the front door; "House.Terrace" as
   an end is the steps of the house's terrace of that name.

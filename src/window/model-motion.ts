@@ -56,8 +56,9 @@ export class MovingViewer extends PlanViewer3D {
   private readonly marks: ModelMarks;
   private readonly guided: WalkFlight;
 
-  constructor(container: HTMLElement) {
-    super(container);
+  constructor(...args: ConstructorParameters<typeof PlanViewer3D>) {
+    super(...args);
+    const [container] = args;
     shared.moving = () => this.until > 0;
     shared.drawn = () => this.drawn();
     const parts = this as unknown as Record<string, unknown>;
@@ -117,6 +118,9 @@ export class MovingViewer extends PlanViewer3D {
   }
 
   override show(model: Scene3D, options?: ViewOptions, resetCamera?: boolean): void {
+    shared.shows += 1;
+    // The viewer's own movement, up from the drawing or into a turn, ends first: it has the meshes elsewhere.
+    this.endTransition();
     const { world } = this;
     const past = this.going;
     this.settle();
@@ -138,10 +142,21 @@ export class MovingViewer extends PlanViewer3D {
     if (before && was) this.begin(world, model, before, was, past);
   }
 
-  override set(options: ViewOptions): void {
+  override set(options: ViewOptions, animated?: boolean): void {
     if (!this.showing) this.settle();
-    super.set(options);
+    super.set(options, animated);
     this.marks.cut();
+  }
+
+  // The viewer moves the whole model in these, from where it has it.
+  override assemble(...args: Parameters<PlanViewer3D["assemble"]>): Promise<void> {
+    this.settle();
+    return super.assemble(...args);
+  }
+
+  override liftToPaper(...args: Parameters<PlanViewer3D["liftToPaper"]>): ReturnType<PlanViewer3D["liftToPaper"]> {
+    this.settle();
+    return super.liftToPaper(...args);
   }
 
   override dispose(): void {

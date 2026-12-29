@@ -14,6 +14,13 @@ import type { Asked, Hour } from "./season.ts";
 import { wordsAtEnd, wordsOn } from "./tour.ts";
 import type { Step } from "./way.ts";
 
+/** How the viewer's Sun strip is. A day or an hour chosen in it lights the model with the strip shut as well. */
+export interface SunStrip {
+  shown: boolean;
+  open: boolean;
+  chosen: boolean;
+}
+
 /** The part of @plandl/viewer's handle used here, so that a test can stand in for it. */
 export interface Viewer {
   state(): PlanViewState;
@@ -25,8 +32,11 @@ export interface Viewer {
    * walk is over; "taken" when the person took the walk into their own hands.
    */
   glide(flight: Flight, signal: AbortSignal): Promise<Glided>;
-  /** Opens the Sun panel, if it is not open, with the place and the north it keeps, and gives what it shows. */
+  sunStrip(): SunStrip;
+  /** Opens the Sun strip, if the sun is not shown, with the place and the north it keeps, and gives what it shows. */
   openSun(): SunView;
+  /** Forgets the day and the hour chosen in the strip, as its Reset does. */
+  resetSun(): void;
 }
 
 export type Glided = "there" | "cut" | "taken";
@@ -100,10 +110,12 @@ export class Director {
   /** The person does not want to stay in this room, or go to it. */
   private skip = false;
   /**
-   * What there was before another day or hour was asked for: the Sun panel, open or not, and whether the view was taken
-   * from the plan to the house for it.
+   * What there was before another day or hour was asked for: the Sun strip, open or not, with a day or an hour chosen in it
+   * or not, and whether the view was taken from the plan to the house for it.
    */
-  private before: { sun: SunView; open: boolean; fromPlan: boolean } | undefined;
+  private before: { sun: SunView; open: boolean; chosen: boolean; fromPlan: boolean } | undefined;
+  /** Counts the changes of light: what is left to do for an older one is not done. */
+  private lights = 0;
   /** The hour asked for that goes by the sun, and the time it was. */
   private hour: { hour: Hour; minutes: number } | undefined;
 
@@ -208,12 +220,14 @@ export class Director {
    */
   light(asked: Asked): Shown {
     if (!this.plan) return { ok: false, said: "there is no plan yet to show", done: Promise.resolve() };
-    const { mode, sun: open } = this.viewer.state();
+    this.lights += 1;
+    const { mode } = this.viewer.state();
+    const { shown, open, chosen } = this.viewer.sunStrip();
     const held = this.viewer.openSun();
-    // Moved in the panel since, the time is the person's own.
-    const hour = open && this.hour?.minutes === held.minutes ? this.hour.hour : undefined;
-    const moment = momentOf(asked, held, open !== undefined, this.plan, hour);
-    if (!open || !this.before) this.before = { sun: held, open: open !== undefined, fromPlan: false };
+    // Moved in the strip since, the time is the person's own.
+    const hour = shown && this.hour?.minutes === held.minutes ? this.hour.hour : undefined;
+    const moment = momentOf(asked, held, shown, this.plan, hour);
+    if (!shown || !this.before) this.before = { sun: held, open, chosen, fromPlan: false };
     this.hour = moment.hour && { hour: moment.hour, minutes: moment.sun.minutes };
     const outside = mode === "2d";
     if (outside) this.before.fromPlan = true;
@@ -234,12 +248,17 @@ export class Director {
   }
 
   /** The day and the hour there were; the place and the north stay as they are now. */
-  private lightBack(before: { sun: SunView; open: boolean } | undefined): Promise<void> {
+  private async lightBack(before: { sun: SunView; open: boolean; chosen: boolean } | undefined): Promise<void> {
     const { sun } = this.viewer.state();
     this.hour = undefined;
+    this.lights += 1;
+    const { lights } = this;
     let done = Promise.resolve();
     if (sun && before) done = this.viewer.apply({ sun: { ...sun, dayOfYear: before.sun.dayOfYear, minutes: before.sun.minutes } });
-    return before?.open ? done : this.viewer.apply({ sun: undefined });
+    if (!before?.open) done = this.viewer.apply({ sun: undefined });
+    await done;
+    // Shown so, they count as chosen, and would go on lighting the model.
+    if (!before?.chosen && lights === this.lights) this.viewer.resetSun();
   }
 
   /** Stops a tour or a walk to a room where it is. */

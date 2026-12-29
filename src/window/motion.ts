@@ -158,6 +158,8 @@ export interface Between {
   /** Whether the model shown next is a change to be seen happen, and whether one is. */
   moves: boolean;
   moving: () => boolean;
+  /** How many models the 3D view was given. */
+  shows: number;
   drawn: () => string;
   /** Something was clicked in the model. */
   clicked: (hit: Hit) => void;
@@ -173,7 +175,7 @@ export interface Between {
   eye: () => { x: number; y: number; z: number } | undefined;
 }
 
-export const model: Between = { moves: false, moving: () => false, drawn: () => "", clicked: () => {}, marks: undefined, mark: () => {}, spot: () => undefined, marked: () => 0, glide: async () => "cut", eye: () => undefined };
+export const model: Between = { moves: false, moving: () => false, shows: 0, drawn: () => "", clicked: () => {}, marks: undefined, mark: () => {}, spot: () => undefined, marked: () => 0, glide: async () => "cut", eye: () => undefined };
 
 /** Whether a changed plan is to move: the person's choice, which is kept, and the system's setting, which goes before it. */
 export class Wish {

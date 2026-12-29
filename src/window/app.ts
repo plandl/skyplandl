@@ -5,6 +5,7 @@ import { resolveSource } from "@plandl/core";
 import { convertPlan } from "../engine/convert-plan.ts";
 import { renderSvg } from "@plandl/svg";
 import { memoryStorage, mountViewer } from "@plandl/viewer";
+import type { ViewerHandle } from "@plandl/viewer";
 import { play } from "../demo/player.ts";
 import { DEMO } from "../demo/script.ts";
 import { SimulatedModel } from "../demo/simulated.ts";
@@ -31,7 +32,7 @@ import { DrawingMotion } from "./drawing-motion.ts";
 import { Editor } from "./editor.ts";
 import { RemoteModel } from "./model.ts";
 import { model as model3d, Wish } from "./motion.ts";
-import { openSun } from "./sun.ts";
+import { openSun, resetSun, sunStrip } from "./sun.ts";
 import { sky } from "./tauri.ts";
 import { Wave } from "./wave.ts";
 
@@ -52,7 +53,20 @@ store.begin();
 /** What the viewer remembers while the app runs, such as the place in its Sun panel. North is the plan's: another plan begins without it. */
 const kept = memoryStorage();
 const forgetNorth = (): void => kept.removeItem("plandl-sun-north:plan");
-const viewer = mountViewer($("plan"), { source: store.text, storage: kept, planKey: "plan", three: async () => ({ PlanViewer3D: (await import("./model-motion.ts")).MovingViewer }), controls: { rotate: false }, fullscreen: false, alt: "The floor plan" });
+// In the plain style: what moves and what is selected in the model is found in the plain model's own meshes (model-motion.ts).
+const mounted = mountViewer($("plan"), { source: store.text, storage: kept, planKey: "plan", three: async () => ({ PlanViewer3D: (await import("./model-motion.ts")).MovingViewer }), controls: { rotate: false, style: false }, style: "off", fullscreen: false, alt: "The floor plan" });
+const viewer: ViewerHandle = {
+  ...mounted,
+  /**
+   * The changed model stands at once, for its motion and for the walk that goes on in it. The viewer may put it off until it
+   * has said that it is being made, but not for a plan that comes right after another.
+   */
+  setSource(source) {
+    const { shows } = model3d;
+    mounted.setSource(source);
+    if (shows > 0 && shows === model3d.shows && mounted.state().mode === "3d") mounted.setSource(source);
+  }
+};
 /** On a tour: aloud, or in writing where there is no voice. */
 const guide = (words: string): void => {
   if (voice.on) return link.say(words);
@@ -61,7 +75,7 @@ const guide = (words: string): void => {
   reading = performance.now() + 1200 + words.length * 45;
 };
 let reading = 0;
-const director = new Director({ ...viewer, openSun: () => openSun(viewer), glide: (flight, signal) => model3d.glide(flight, signal) }, {
+const director = new Director({ ...viewer, sunStrip: () => sunStrip(viewer), openSun: () => openSun(viewer), resetSun: () => resetSun(viewer), glide: (flight, signal) => model3d.glide(flight, signal) }, {
   onRoom: guide,
   onTourEnd: guide,
   busy: () => !builder.settled || (voice.on ? link.busy : performance.now() < reading)
