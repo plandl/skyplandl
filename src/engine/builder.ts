@@ -88,7 +88,7 @@ const COLLISION = /^(FURNITURE_OVERLAP|FURNITURE_IN_DOOR_SWING|CLEARANCE_BLOCKED
  * Warnings that the home as a whole lacks something: a bathroom for its bedrooms, somewhere to eat. The person describes
  * it room by room and may not have come to that yet, so the model is not told, and does not add or mention it unasked.
  */
-const LACKING = /^(FEW_BATHROOMS|NO_DINING_PLACE)$/;
+const LACKING = /^(NO_BATHROOM|FEW_BATHROOMS|NO_DINING_PLACE)$/;
 
 interface Outcome {
   text: string;
