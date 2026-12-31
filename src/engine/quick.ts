@@ -38,7 +38,7 @@ function lightOrder(words: string, lit: boolean): Asked | undefined {
  * `tours`: there is a tour to go on with; without one "go on" is said to the model.
  */
 export function quickOrder(said: string, isRoom: (words: string) => boolean, lit = false, tours = false): Quick | undefined {
-  let words = said.toLowerCase().replace(/[.!?,…]+$/g, "").replace(/three[- ]dimension(s|al)/, "3d").replace(/\b(3|three)[- ]d\b/, "3d").trim();
+  let words = said.toLowerCase().replace(/\s+/g, " ").replace(/[.!?,…]+$/g, "").replace(/three[- ]dimension(s|al)/, "3d").replace(/\b(3|three)[- ]d\b/, "3d").trim();
   for (let round = 0; round < 3; round += 1) words = words.replace(POLITE, "").trim();
   if (/^(undo( that| it| this)?|take (that|it) back)$/.test(words)) return { do: "undo" };
   if (/^redo( that| it| this)?$/.test(words)) return { do: "redo" };

@@ -45,6 +45,19 @@ test("fragments of overlapping speech make lines, and the person's new words are
   assert.equal(transcript.lines.length, 3);
 });
 
+test("an order is known however long the page stood still between its words, or whatever space they came with", () => {
+  const isRoom = (words: string): boolean => words === "living room";
+  const walk = { do: "show", command: { view: "walk", room: "living room" } };
+  const transcript = new Transcript();
+  // The first picture in 3D holds the page after "Go": the other words come more than a line's silence later.
+  transcript.add("person", " Go", 0);
+  for (const [index, word] of ["to", "the", "living", "room."].entries()) transcript.add("person", ` ${word}`, 2000 + index * 200);
+  const said = transcript.take();
+  assert.equal(said, "Go to the living room.");
+  assert.deepEqual(quickOrder(said, isRoom), walk);
+  assert.deepEqual(quickOrder("Go  to the\nliving room.", isRoom), walk);
+});
+
 test("the voice is given what was done once all is, and never while someone speaks", () => {
   const said: string[] = [];
   let settled = false;
