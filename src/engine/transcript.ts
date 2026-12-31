@@ -39,7 +39,8 @@ export class Transcript {
       own.text += delta;
       own.at = at;
     } else this.push({ speaker, text: delta.trimStart(), began: at, at });
-    if (speaker === "person") this.gather(goesOn ? delta : ` ${delta}`, at);
+    // One space between: a fragment often brings its own, and an order such as "go to the kitchen" is known by its words.
+    if (speaker === "person") this.gather(goesOn ? delta : ` ${delta.trimStart()}`, at);
     this.tell(speaker);
   }
 
