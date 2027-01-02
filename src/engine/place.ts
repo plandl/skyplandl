@@ -2,9 +2,9 @@
 // turned in its own file (turn.ts), so its plan reads as it is drawn. Which way it turns and where it stands is worked
 // out here, from the street, the garden or the sun, and the room inside the fence; PlanDL then checks the whole file.
 
-import { formatPlan, resolveSource } from "@plandl/core";
+import { formatPlan, resolveSource, SPEC_VERSION } from "@plandl/core";
 import type { Point, ResolvedPlan, ResolvedSocket } from "@plandl/core";
-import { built, EMPTY_PLOT, housesOf, pathsToTheDoor, pathsTurned, planKeys, plotKey, withoutLostPaths } from "./house.ts";
+import { built, EMPTY_PLOT, housesOf, isApartment, pathsToTheDoor, pathsTurned, planKeys, plotKey, withoutLostPaths } from "./house.ts";
 import { planOf } from "./houses.ts";
 import { optionsOf, pickedIn } from "./options.ts";
 import { checked, diagnosticLine, isObject } from "./plan.ts";
@@ -45,7 +45,7 @@ export interface Placement extends Version {
 export type PlaceResult = ({ ok: true } & Placement) | { ok: false; why: string };
 
 const no = (why: string): PlaceResult => ({ ok: false, why });
-const alone = (key: string, plan: unknown): Json => ({ version: "1.0", [key]: plan });
+const alone = (key: string, plan: unknown): Json => ({ version: SPEC_VERSION, [key]: plan });
 
 interface Rect {
   minX: number;
@@ -88,10 +88,12 @@ function groundOf({ bounds, steps }: ResolvedSocket): Rect {
 function facingOf(key: string, plan: unknown): Facing | undefined {
   const field = 400_000;
   const name = key.slice("plan:".length);
+  // No building of a plot is an apartment: for which way it faces, it is taken for a house.
+  const { apartment: _, ...whole } = isObject(plan) ? plan : {};
   const { plan: seen } = resolveSource(formatPlan({
-    version: "1.0",
+    version: SPEC_VERSION,
     "plot:Field": { points: [[0, 0], [field, 0], [field, field], [0, field]], [`building:${name}`]: { plan: name, at: [field / 4, field / 4] } },
-    [key]: plan
+    [key]: whole
   }));
   const socket = seen.sockets?.[0];
   const house = seen.plans?.[0]?.plan;
@@ -267,6 +269,11 @@ const ALL: Turn[] = [false, true].flatMap((mirror) => [0, 1, 2, 3].map((quarters
  * the store by the caller.
  */
 export function placeHouse(json: Json, plan: ResolvedPlan | undefined, wishes: Wishes, found?: Json): PlaceResult {
+  // A house in the place of an apartment stands on land again.
+  if (found && isApartment(plan)) {
+    const { errors: _, ...empty } = checked(EMPTY_PLOT);
+    return placeHouse(empty.json, empty.plan, wishes, found);
+  }
   const land = plotKey(json);
   const main = plan?.plot ? housesOf(plan)[0] : undefined;
   const key = main?.placement?.source ?? planKeys(json)[0] ?? "plan:House";

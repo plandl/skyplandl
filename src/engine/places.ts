@@ -6,7 +6,7 @@ import { allSpaces, groundStorey, storeyNames } from "@plandl/core";
 import type { ResolvedPlan, ResolvedRoom } from "@plandl/core";
 import type { FurnitureType, Point, RoomType } from "@plandl/core";
 import { turnBetween } from "./flight.ts";
-import { housesOf } from "./house.ts";
+import { housesOf, isApartment } from "./house.ts";
 import { evenly, Tiles, Ways } from "./way.ts";
 import type { Step } from "./way.ts";
 
@@ -153,7 +153,9 @@ export class Places {
     if (wanted === "") return undefined;
     const bare = wanted.replace(/room$/, "");
     const score = (room: ResolvedRoom): number => {
-      const names = [room.name, room.label ?? "", room.roomType ?? ""].map(normal).filter(Boolean);
+      // What an apartment's file calls a terrace is a balcony or a loggia.
+      const others = room.type === "TERRACE" && isApartment(this.plan) ? ["balcony", "loggia", "terrace"] : [];
+      const names = [room.name, room.label ?? "", room.roomType ?? "", ...others].map(normal).filter(Boolean);
       if (names.slice(0, 2).includes(wanted)) return 4;
       if (names.includes(wanted) || names.some((name) => name.replace(/room$/, "") === bare)) return 3;
       return bare.length >= 3 && names.some((name) => name.includes(bare) || bare.includes(name)) ? 1 : 0;
@@ -223,6 +225,49 @@ export class Places {
     return walker && { storey: this.groundIndex, x: walker.x, y: walker.y, heading: walker.heading * DEGREES };
   }
 
+  /** Whether a point is in the building's corridor, at an apartment's front door. */
+  inCorridor(x: number, y: number): boolean {
+    return this.world.inCorridor(x, y);
+  }
+
+  /** An apartment's largest balcony, and where to stand on it, looking away from the building; undefined where there is none. */
+  balcony(): { room: ResolvedRoom; spot: Spot } | undefined {
+    const terraces = this.rooms.filter((room) => room.type === "TERRACE").sort((a, b) => b.area - a.area);
+    for (const room of terraces) {
+      const spot = this.middle(room);
+      if (spot) return { room, spot: { ...spot, heading: this.outwards(room) } };
+    }
+    return undefined;
+  }
+
+  /** The way one looks from a terrace to have no room of its storey in front: over its nearest such edge, degrees. */
+  private outwards(room: ResolvedRoom): number {
+    const { minX, maxX, minY, maxY } = room.bounds;
+    const [x, y] = [(minX + maxX) / 2, (minY + maxY) / 2];
+    const storey = this.storeyOf(room);
+    const others = this.rooms.filter((one) => one.type === "ROOM" && this.storeyOf(one) === storey).map(({ bounds }) => bounds);
+    const ways = [
+      { heading: 0, far: maxX - x, blocked: (one: Bounds) => one.maxX > maxX && one.minY < y && one.maxY > y },
+      { heading: 90, far: maxY - y, blocked: (one: Bounds) => one.maxY > maxY && one.minX < x && one.maxX > x },
+      { heading: 180, far: x - minX, blocked: (one: Bounds) => one.minX < minX && one.minY < y && one.maxY > y },
+      { heading: 270, far: y - minY, blocked: (one: Bounds) => one.minY < minY && one.minX < x && one.maxX > x }
+    ];
+    return ways.filter(({ blocked }) => !others.some(blocked)).sort((a, b) => a.far - b.far)[0]?.heading ?? this.middle(room)!.heading;
+  }
+
+  /** In the largest room with a window, looking out of it. */
+  window(): Spot | undefined {
+    for (const room of this.stops().sort((a, b) => b.area - a.area)) {
+      const { plan, parts } = this.homeOf(room);
+      const [widest] = plan.openings.filter((one) => one.type === "WINDOW" && parts.has(one.room) && one.storey === room.storey).sort((a, b) => b.width - a.width);
+      const spot = widest && this.middle(room);
+      if (!spot) continue;
+      const at = { x: (widest.start.x + widest.end.x) / 2, y: (widest.start.y + widest.end.y) / 2 };
+      return { ...spot, heading: Math.atan2(at.y - spot.y, at.x - spot.x) * DEGREES };
+    }
+    return undefined;
+  }
+
   /** The height of the floor at a spot. */
   private feet({ x, y, storey }: Spot): Step {
     const level = this.elevations[storey] ?? 0;
@@ -280,6 +325,11 @@ export class Places {
     if (!view) return this.middle(room);
     const house = this.houses.get(room);
     return { storey: this.storeyOf(room), x: view.x, y: view.y, heading: view.looks[0]! * DEGREES, ...(house === undefined ? {} : { house }) };
+  }
+
+  /** On foot to a spot, where there is a way. */
+  wayTo(from: Spot, to: Spot): Step[] | undefined {
+    return this.ways.find(this.feet(from), [this.feet(to)])?.path;
   }
 
   /** From where one stands into a room: on foot where there is a way, indoors if there is a fair one there. */

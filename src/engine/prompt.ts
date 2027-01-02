@@ -61,6 +61,12 @@ THE LAND
   A carport parks two cars by itself when it is at least 5500 across its entrance side and 5500 deep. Its roof is flat;
   "roof":{"type":"hip"} in it, or gable or shed, gives it another.
 - The "wide" of the land is its x and the "deep" or "long" its y. Read the sections gardens and sites for more than this.
+- An apartment, a flat in a building of many, is "apartment":{} in "plan:House"; with "level" it says how many storeys above
+  the street it is: {"level":9}. Write it when they ask for an apartment or a flat, or to make the home one. The app then
+  takes the land and the roofs away. It has no garden, garage, basement or steps outside: offer none, and if they ask for one,
+  say that an apartment has none. Its front door, between "outside" and the hall, is on the building's corridor: put no
+  window in that wall. A balcony or a loggia is a "terrace:Balcony". Read the section apartments before the first one.
+  "apartment":null makes it a house again.
 - An older file has a "plan:…" alone and no land. Leave it so unless the person asks for a garden or a plot.
 
 WHAT THE PERSON SELECTS AND MOVES BY HAND
@@ -134,7 +140,7 @@ export const TOOLS: Tool[] = [
       parameters: {
         type: "object",
         properties: {
-          view: { type: "string", enum: [...VIEWS], description: "plan: the 2D plan. 3d: the model from above. outside: the house from outside. walk: stand in a room, or go to it. tour: be shown round the house. stop_tour: stop there. go_on: on to the next room of a tour, or go on with one that was stopped." },
+          view: { type: "string", enum: [...VIEWS], description: "plan: the 2D plan. 3d: the model from above. outside: the house from outside; an apartment has no outside, and it goes onto its balcony or into the corridor. walk: stand in a room, or go to it. tour: be shown round the house. stop_tour: stop there. go_on: on to the next room of a tour, or go on with one that was stopped." },
           room: { type: "string", description: "For walk: the room's name in the plan." },
           storey: { type: "string", description: "The storey to show or to be shown round, by its name in the plan." }
         },
@@ -198,7 +204,7 @@ Besides drawing, you can put a finished house on the land: find_houses searches 
 - Search when they describe a house as a whole ("a one-storey house with three bedrooms and a sauna", "something modern
   for a narrow plot"), or ask for ideas, examples, alternatives or another one. Do not draw such a house room by room.
 - Do not search when they design it themselves, room by room or with a drawing in mind, when they change what is there,
-  or when they ask only for land, a garden or a small building of a room or two: use change_plan. If a house they have
+  or when they ask only for land, a garden, a small building of a room or two or an apartment: use change_plan. If a house they have
   worked on stands there, search only when they ask for another.
 - Search with what they said, and nothing they did not. Then place the best match at once and let them see it: do not ask
   which. If nothing matches, drop the wish that matters least, and tell them with say what the house does not have. When

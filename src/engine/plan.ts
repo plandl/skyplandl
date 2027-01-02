@@ -6,7 +6,7 @@ import type { Diagnostic, PlanChange, ResolvedPlan } from "@plandl/core";
 import { convertPlan } from "./convert-plan.ts";
 import { reconcile } from "./hand.ts";
 import type { HandEdit, Move } from "./hand.ts";
-import { broughtBack, built, EMPTY_PLOT, withoutLostPaths, wrap } from "./house.ts";
+import { asApartment, broughtBack, built, EMPTY_PLOT, withoutLostPaths, wrap } from "./house.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -72,11 +72,11 @@ function read(text: string): { json: Json; plan: ResolvedPlan; errors: Diagnosti
 }
 
 /**
- * A file with its plans put on the land, checked. What only the land has against it is mended: a house past the fence
+ * A file with its plans put on the land, or off it for an apartment, checked. What only the land has against it is mended: a house past the fence
  * comes back inside, and a path that finds no way is taken up.
  */
 export function checked(json: Json, mends: readonly Mend[] = [broughtBack, withoutLostPaths]): Version & { errors: Diagnostic[] } {
-  let merged = built(json);
+  let merged = built(asApartment(json));
   let text = formatPlan(merged);
   let found = read(text);
   for (const mend of mends) {

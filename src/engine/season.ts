@@ -174,7 +174,8 @@ export const sunWords = ({ dayOfYear, minutes, latitude }: SunView): string => `
 
 /** Trees and bushes that lose their leaves. */
 const turns = (plan: ResolvedPlan): boolean =>
-  plan.furniture.some(({ type, plantType = "DECIDUOUS" }) => (type === "TREE" || type === "BUSH") && !["CONIFER", "PALM", "EVERGREEN"].includes(plantType));
+  // The city outside an apartment's windows has trees of its own.
+  plan.apartment !== undefined || plan.furniture.some(({ type, plantType = "DECIDUOUS" }) => (type === "TREE" || type === "BUSH") && !["CONIFER", "PALM", "EVERGREEN"].includes(plantType));
 
 /**
  * The moment asked for, at the place and with the north that `held` has. What is not asked stays: the day and the hour

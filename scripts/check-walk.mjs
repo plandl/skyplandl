@@ -1,6 +1,7 @@
 // Walks and a tour in the app's window, with a stand-in for OpenRouter on this computer: no key, no cost. The camera is
 // followed all the way: it stays indoors and at a person's height, goes on from where it is, stops when told, lets the
-// person take over, and finds another way when the plan changes on the way.
+// person take over, and finds another way when the plan changes on the way. Out of an apartment it goes onto the balcony
+// or into the corridor.
 //   npm run build:drive && npm run check:walk
 
 import assert from "node:assert/strict";
@@ -163,7 +164,57 @@ async function twoStoreys() {
   }
 }
 
-const failed = (await Promise.allSettled([oneStorey(), twoStoreys()])).filter(({ status }) => status === "rejected");
+/** A home made an apartment: off its land, out onto the balcony and into the corridor, and a tour that begins there. */
+async function apartment() {
+  const { app, run, change, say, where, until, still, way, picture } = await begin(HOUSE);
+  try {
+    assert.ok(await app.evaluate("Boolean(skyplandl.store.plan.plot)"));
+    await change({ "plan:House": { apartment: { level: 8 }, "door:outside-Bedroom": null, "door:outside-Kitchen": null } });
+    assert.deepEqual(await app.evaluate("[Boolean(skyplandl.store.plan.plot), skyplandl.store.plan.apartment.level]"), [false, 8]);
+    await sleep(1200);
+    await picture("apartment-plan");
+    await say("Show me in 3D");
+    await until("the 3D model from above");
+    await sleep(1500);
+    await picture("apartment-model");
+    assert.ok(!/\bOutside\b/.test(await app.evaluate("[...document.querySelectorAll('button')].filter((one) => one.offsetParent).map((one) => one.textContent).join(' | ')")), "no button goes round it");
+    // No balcony yet: the corridor at its door.
+    await say("From outside");
+    await until("in the building's corridor");
+    await sleep(600);
+    await picture("apartment-corridor");
+    await say("Go to the living room");
+    await until("walking in Living");
+    await still();
+    assert.ok((await way()).high < 1.7, JSON.stringify(await way()));
+    await change({ "plan:House": { grid: { lines_y: [1600, 6100, 9600] }, "terrace:Balcony": { x: [0, 1], y: [0, 1] }, "room:Living": { y: [1, 2], window: null }, "room:Hall": { y: [1, 2] }, "room:Kitchen": { y: [1, 2] }, "room:Bedroom": { y: [2, 3] }, "room:Bath": { y: [2, 3] }, "door:Living-Balcony": { between: ["Living", "Balcony"], width: 1600, glass: true } } });
+    await sleep(1200);
+    await say("From outside");
+    await until("walking in Balcony");
+    await still();
+    await picture("apartment-balcony");
+    assert.ok(Math.abs(await app.evaluate("Math.cos((skyplandl.viewer.state().walk.heading + 90) * Math.PI / 180)")) > 0.99, "it looks out over the city");
+    assert.ok((await way()).high < 1.7, JSON.stringify(await way()));
+    await say("Back to the plan");
+    await sleep(300);
+    await say("Show me how it looks in autumn");
+    await until("walking in Balcony; the sun and the season of");
+    await sleep(900);
+    await picture("apartment-autumn");
+    await say("Back to normal");
+    await until("the plan, 2D");
+    await say("Show me around the apartment");
+    await app.until("skyplandl.director.describe().includes('corridor') || skyplandl.director.describe().includes('walking in Hall')", 8000);
+    await app.until("/We come in through the hall/.test(document.getElementById('told').textContent)", 9000);
+    for (let rooms = 0; rooms < 8 && (await where()).includes("on a tour"); rooms += 1) { await sleep(1800); await run("if (skyplandl.director.touring) skyplandl.hear('Next room');"); }
+    await app.until("/That was the whole of the apartment/.test(document.getElementById('told').textContent)", 25_000);
+    assert.deepEqual(await app.problems(), []);
+  } finally {
+    await app.close();
+  }
+}
+
+const failed = (await Promise.allSettled([oneStorey(), twoStoreys(), apartment()])).filter(({ status }) => status === "rejected");
 for (const { reason } of failed) console.error(reason);
 if (failed.length === 0) console.log("Walks and the tour are as they should be.");
 process.exit(failed.length === 0 ? 0 : 1);

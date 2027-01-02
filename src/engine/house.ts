@@ -1,6 +1,7 @@
 // The land and the houses on it. A plot's file has the plot and, beside it, the plans its buildings are built to; a
 // plan alone has neither. This is where the rest of the engine asks for rooms without minding which it is.
 
+import { BASE_VERSION, SPEC_VERSION } from "@plandl/core";
 import type { ResolvedPlacement, ResolvedPlan, ResolvedRoom } from "@plandl/core";
 import type { Json } from "./plan.ts";
 import type { Side } from "./turn.ts";
@@ -29,6 +30,11 @@ export function housesOf(plan: ResolvedPlan): House[] {
 export function roomsOf(plan: ResolvedPlan | undefined): ResolvedRoom[] {
   return plan ? housesOf(plan).flatMap((house) => house.plan.rooms) : [];
 }
+
+/** Whether a plan is an apartment: one home in a building of many, with a corridor at its door and the city outside its windows. */
+export const isApartment = (plan: ResolvedPlan | undefined): boolean => plan?.apartment !== undefined;
+/** What the home is called in what is said of it. */
+export const homeWord = (plan: ResolvedPlan | undefined): "apartment" | "house" => (isApartment(plan) ? "apartment" : "house");
 
 /** The land a new plan starts from: a street in front, neighbours on the other sides, and a gate in the middle. */
 export const EMPTY_PLOT: Json = {
@@ -73,6 +79,27 @@ const isPath = (key: string): boolean => /^path(:|$)/.test(key);
 /** How far from the street and from the left fence a new house is put, mm. */
 const FRONT = 7000;
 const LEFT = 5000;
+
+/** A plan without its roofs, and without the steps down to the ground at its doors and terraces. */
+function offTheGround(json: Json): Json {
+  const without = (object: Json, here: string): Json => Object.fromEntries(Object.entries(object)
+    .filter(([key]) => !/^roof(:|$)/.test(key) && !(/^(terrace|door)(:|$)/.test(here) && /^steps(:|$)/.test(key)))
+    .map(([key, value]) => [key, isObject(value) ? without(value, key) : value]));
+  return without(json, "");
+}
+
+/**
+ * An apartment stands on no land, and has no roof and no steps down to the ground: where a plan is made one, they go, and
+ * the file names the version of PlanDL that has apartments. A file with more houses than that is left to the checker.
+ */
+export function asApartment(json: Json): Json {
+  const plans = planKeys(json);
+  const home = plans.length === 1 ? json[plans[0]!] : undefined;
+  if (!isObject(home) || !isObject(home.apartment)) return json;
+  const key = plotKey(json);
+  const { [key ?? ""]: _, ...rest } = json;
+  return { ...rest, version: json.version === undefined || json.version === BASE_VERSION ? SPEC_VERSION : json.version, [plans[0]!]: offTheGround(home) };
+}
 
 /**
  * Every plan of a plot's file is built: one that no building is built to yet gets a building, with a path to it from

@@ -78,6 +78,11 @@ export function list(items: readonly string[]): string {
  */
 export function describeChanges(changes: readonly PlanChange[], before: Json, after: Json, plan: ResolvedPlan | undefined, planBefore?: ResolvedPlan): string[] {
   const told: string[] = [];
+  const home = (json: Json): string | undefined => Object.keys(json).find((key) => key.startsWith("plan:") && isObject((json[key] as Json | undefined)?.apartment));
+  const [was, is] = [home(before), home(after)];
+  if (is && !was) told.push("made it an apartment in a building: no land and no roof");
+  else if (was && !is && was in after) told.push("made it a house");
+  else if (is && planBefore?.apartment && plan?.apartment && planBefore.apartment.level !== plan.apartment.level) told.push(`the apartment is ${plan.apartment.level === 0 ? "at the street" : `${plan.apartment.level} storeys above the street`}`);
   const objects = changes.map((change) => ({ ...change, keys: pointerKeys(change.pointer) })).flatMap((one) => {
     // A new house is told by its rooms, not as one thing.
     const house = one.change === "added" && one.keys.length === 1 && one.keys[0]!.startsWith("plan:") ? find(after, one.keys) as Json : {};
@@ -86,6 +91,7 @@ export function describeChanges(changes: readonly PlanChange[], before: Json, af
   const newHouse = objects.some(({ change, keys }) => change === "added" && keys.at(-1)!.startsWith("plan:"));
   for (const { change, keys, fields } of objects) {
     const key = keys.at(-1)!;
+    if (key === "apartment") continue;
     // The app puts a new house on the land by itself.
     if (newHouse && /^(building|path):/.test(key)) continue;
     if (key.startsWith("group:")) {

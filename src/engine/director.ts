@@ -6,7 +6,7 @@ import type { PlanViewState, SunView } from "@plandl/viewer";
 import { spoken } from "./describe.ts";
 import { along, round } from "./flight.ts";
 import type { Flight, Pose } from "./flight.ts";
-import { housesOf } from "./house.ts";
+import { homeWord, housesOf, isApartment } from "./house.ts";
 import { Places } from "./places.ts";
 import type { Spot } from "./places.ts";
 import { momentOf, sunWords } from "./season.ts";
@@ -111,9 +111,9 @@ export class Director {
   private skip = false;
   /**
    * What there was before another day or hour was asked for: the Sun strip, open or not, with a day or an hour chosen in it
-   * or not, and whether the view was taken from the plan to the house for it.
+   * or not, and whether the view was taken from the plan to the house for it: in an apartment, to where one looks out.
    */
-  private before: { sun: SunView; open: boolean; chosen: boolean; fromPlan: boolean } | undefined;
+  private before: { sun: SunView; open: boolean; chosen: boolean; fromPlan: boolean; looksOut?: Spot } | undefined;
   /** Counts the changes of light: what is left to do for an older one is not done. */
   private lights = 0;
   /** The hour asked for that goes by the sun, and the time it was. */
@@ -153,7 +153,7 @@ export class Director {
     const light = sun ? `; the sun and the season of ${sunWords(sun)}` : "";
     if (at) {
       const room = this.find()?.at(at.x, at.y, at.storey);
-      return `walking ${room ? `in ${room.name}` : "outside"}${this.touring ? ", on a tour" : this.tour ? ", a tour stopped on the way" : ""}${light}`;
+      return `walking ${room ? `in ${room.name}` : this.find()?.inCorridor(at.x, at.y) ? "in the building's corridor, at the front door" : "outside"}${this.touring ? ", on a tour" : this.tour ? ", a tour stopped on the way" : ""}${light}`;
     }
     return `${mode === "2d" ? "the plan, 2D" : look === "outside" ? "the 3D model from outside" : "the 3D model from above, roofs off"}${light}`;
   }
@@ -216,7 +216,8 @@ export class Director {
 
   /**
    * Shows the house on another day or at another hour. It is a way of looking, as the views are: nothing in the plan
-   * changes. A season is seen in the garden, so from the drawing the view goes outside; elsewhere it stays.
+   * changes. A season is seen in the garden, so from the drawing the view goes outside; elsewhere it stays. From an
+   * apartment it is seen in the city, from its balcony or out of a window.
    */
   light(asked: Asked): Shown {
     if (!this.plan) return { ok: false, said: "there is no plan yet to show", done: Promise.resolve() };
@@ -231,6 +232,15 @@ export class Director {
     this.hour = moment.hour && { hour: moment.hour, minutes: moment.sun.minutes };
     const outside = mode === "2d";
     if (outside) this.before.fromPlan = true;
+    if (outside && isApartment(this.plan)) {
+      const places = this.find()!;
+      const spot = places.balcony()?.spot ?? places.window();
+      if (spot) {
+        this.before.looksOut = spot;
+        const done = this.viewer.apply({ sun: moment.sun, mode: "3d", look: "top" }).then(() => this.viewer.walkIn(spot));
+        return { ok: true, said: moment.said, ...(moment.note ? { note: moment.note } : {}), done };
+      }
+    }
     const done = this.viewer.apply({ sun: moment.sun, ...(outside ? { mode: "3d", look: "outside" } : {}) });
     return { ok: true, said: moment.said, ...(moment.note ? { note: moment.note } : {}), done };
   }
@@ -241,7 +251,10 @@ export class Director {
     const { before } = this;
     this.before = undefined;
     if (!sun) return { ok: true, said: "it is shown as usual", done: Promise.resolve() };
-    const toPlan = before?.fromPlan && mode === "3d" && look === "outside" && !this.walking && !this.touring;
+    const [at, out] = [this.standing(), before?.looksOut];
+    // Still where one was put to look out, or nearly.
+    const there = out ? at !== undefined && at.storey === out.storey && Math.hypot(at.x - out.x, at.y - out.y) < 1000 : look === "outside" && !at;
+    const toPlan = before?.fromPlan && mode === "3d" && there && !this.touring;
     let done = this.lightBack(before);
     if (toPlan) done = this.viewer.apply({ mode: "2d" });
     return { ok: true, said: toPlan ? "back to the plan as it was shown before" : "back to the usual light", done };
@@ -284,6 +297,7 @@ export class Director {
     }
     if (!places) return { ok: false, said: "there is no plan yet to show", done };
     const storey = command.storey && housesOf(this.plan!).flatMap(({ plan }) => plan.storeys ?? []).find((one) => normalName(one.name) === normalName(command.storey!))?.name;
+    if (command.view === "outside" && isApartment(this.plan)) return this.goOut(places);
     if (command.view === "plan" || command.view === "3d" || command.view === "outside") {
       this.stop();
       const state: Partial<PlanViewState> = command.view === "plan" ? { mode: "2d" } : { mode: "3d", look: command.view === "3d" ? "top" : "outside" };
@@ -303,7 +317,7 @@ export class Director {
       if (places.stops(level).length === 0) return { ok: false, said: "there are no rooms to walk through yet", done };
       this.stop();
       this.tour = goesOn ?? { seen: new Set(), storey: level };
-      return { ok: true, said: goesOn ? "going on with the tour" : "starting a tour of the house", done: this.runTour(this.tour) };
+      return { ok: true, said: goesOn ? "going on with the tour" : `starting a tour of the ${homeWord(this.plan)}`, done: this.runTour(this.tour) };
     }
     const from = this.standing();
     const room = command.room ? places.find(command.room, from?.storey) : undefined;
@@ -315,6 +329,23 @@ export class Director {
     this.stop();
     if (from) return { ok: true, said: `walking to the ${roomName(target)}`, done: this.travel(places.keyOf(target), this.walk).then(() => undefined) };
     return { ok: true, said: `walking in the ${roomName(target)}`, done: this.viewer.walkIn(spot) };
+  }
+
+  /** Out of an apartment there is no house to go round: one goes onto its balcony, or else into the corridor at its door. */
+  private goOut(places: Places): Shown {
+    const balcony = places.balcony();
+    const spot = balcony?.spot ?? places.outside();
+    if (!spot) return { ok: false, said: "an apartment is not seen from outside, and this one has no balcony or front door yet", done: Promise.resolve() };
+    this.stop();
+    const { walk } = this;
+    const at = this.standing();
+    const said = balcony ? "going out onto the balcony: an apartment is seen from inside its building" : "going out into the building's corridor: this apartment has no balcony";
+    if (!at) return { ok: true, said, done: this.viewer.walkIn(spot) };
+    const heading = spot.heading * RADIANS;
+    if (balcony) return { ok: true, said, done: this.travel(places.keyOf(balcony.room), walk, undefined, heading).then(() => undefined) };
+    const path = places.wayTo(at, spot);
+    const done = path ? this.fly(along(path, poseOf(at), heading, PACE.walk.speed), path).then(() => undefined) : this.viewer.walkIn(spot);
+    return { ok: true, said, done };
   }
 
   private async fly(flight: Flight, path: readonly Step[]): Promise<Glided> {
@@ -339,17 +370,19 @@ export class Director {
   /**
    * On foot into a room, wherever the plan has it by then. Gives what else there is to look at from there; undefined when
    * something else was asked meanwhile, the walk was ended, or the person took it into their own hands, which a tour
-   * waits out.
+   * waits out. With `faces`, radians, it comes to rest looking that way.
    */
-  private async travel(key: string, walk: number, tour?: Before): Promise<number[] | undefined> {
+  private async travel(key: string, walk: number, tour?: Before, faces?: number): Promise<number[] | undefined> {
     // Each change of the plan on the way may ask for another way.
     for (let tries = 0; tries < 12 && walk === this.walk && !this.skip; tries += 1) {
       const [at, places] = [this.standing(), this.find()];
       if (!at || !places) return undefined;
-      const room = places.stops().find((one) => places.keyOf(one) === key);
+      // A terrace is no stop of a tour, but one can be sent there.
+      const room = [...places.stops(), ...places.rooms].find((one) => places.keyOf(one) === key);
       const arrival = room && places.arrive(at, room);
       if (!arrival) return undefined;
-      const { path, looks } = arrival;
+      const { path } = arrival;
+      const looks = faces === undefined ? arrival.looks : [faces];
       if (tour) {
         // Passed through is seen.
         for (const one of places.along(path)) if (one.roomType === "CIRCULATION") this.tour?.seen.add(places.keyOf(one));

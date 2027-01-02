@@ -2,6 +2,7 @@
 
 import type { FurnitureType, ResolvedRoom } from "@plandl/core";
 import { list, metresOf, spoken } from "./describe.ts";
+import { homeWord, isApartment } from "./house.ts";
 import type { Places } from "./places.ts";
 
 const PIECES: [FurnitureType, string, string][] = [
@@ -54,7 +55,8 @@ export function wordsOn(places: Places, room: ResolvedRoom, { first, storey }: B
     const some = furniture.filter((piece) => piece.type === type).length;
     return some === 0 ? [] : [some === 1 ? one : `${count(some)} ${more}`];
   }).slice(0, 3);
-  const terrace = beside.some((one) => one.room.type === "TERRACE") ? "a door to the terrace" : undefined;
+  const out = beside.find((one) => one.room.type === "TERRACE")?.room;
+  const terrace = out && `a door to ${isApartment(places.plan) ? (/terrace/i.test(out.label ?? out.name) ? "the balcony" : called(out)) : "the terrace"}`;
   const has = [...pieces, windowsOf(places, room), terrace].filter((one) => one !== undefined);
   return `${opening}, ${size}${open.length > 0 ? `, open to ${list(open)}` : ""}.${has.length > 0 ? ` It has ${list(has)}.` : ""}`;
 }
@@ -62,7 +64,7 @@ export function wordsOn(places: Places, room: ResolvedRoom, { first, storey }: B
 /** At the end of a tour, of what there was to see. */
 export function wordsAtEnd(places: Places, storey?: number): string {
   const { left } = places.onTour(storey);
-  const what = storey === undefined ? "the house" : "this storey";
+  const what = storey === undefined ? `the ${homeWord(places.plan)}` : "this storey";
   if (left.length === 0) return `That was the whole of ${what}.`;
   const names = left.length > 3 ? `${count(left.length)} small rooms` : list(left.map(called));
   return `That was ${what}. I left out ${names}.`;

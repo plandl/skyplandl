@@ -91,6 +91,14 @@ Click a window, a piece of furniture, a wall or a room, in 2D, in 3D, from outsi
 - A drag turns the picture and selects nothing. A click on a door still opens or shuts it, and one on a fireplace lights it; both are selected too.
 - On a walk, a click on the floor takes you there, so to select the room click its ceiling.
 
+## An apartment
+
+Say "make it an apartment", "a two-room flat on the ninth floor", or open a file of one. The land goes, and the roof with it: the home is one of many in a building. Its front door opens onto the building's corridor, and the city is outside its windows, as far down as the storey it is on.
+
+- "From outside" takes you onto its balcony, looking out over the city, or into the corridor when there is no balcony.
+- A tour starts in the corridor. A season or an hour asked for from the plan is seen from the balcony, or out of a window.
+- It has no garden, garage, basement or steps outside, and the ready-made houses are houses. "Make it a house" turns it back.
+
 ## A tour of the house
 
 "Show me around", "fly me through the house" or "give me a tour" starts at the front door and goes from room to room: the living rooms first, then the kitchen, the bedrooms and the rest, one storey after another. In each room you look at what is worth seeing, and are told its name, its size and what is in it.
